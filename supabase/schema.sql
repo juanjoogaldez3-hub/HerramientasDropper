@@ -560,3 +560,9 @@ create policy "team_all" on public.cuadre_motoristas for all to authenticated us
 alter table public.cuadre_clientes add column if not exists cuadrado      boolean not null default false;
 alter table public.cuadre_clientes add column if not exists cuadrado_por  text;
 alter table public.cuadre_clientes add column if not exists cuadrado_at   timestamptz;
+
+-- Cuadres de motoristas: dinero que tomó Dropper (gasolina, parqueo…; no se multiplica)
+-- y descuento por descuadre (faltante × 2).
+alter table public.cuadre_motoristas add column if not exists gasto_dropper  numeric(12,2) not null default 0;
+alter table public.cuadre_motoristas add column if not exists gasto_motivo   text;
+alter table public.cuadre_motoristas add column if not exists descuento      numeric(12,2) not null default 0;
