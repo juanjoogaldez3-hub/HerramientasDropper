@@ -116,7 +116,7 @@
 
   <div class="tabs">
     <button class="active" data-tab="dia">Cuadre del día</button>
-    <button data-tab="registros">Pendientes y registros</button>
+    <button data-tab="registros">Cuadrar y depositar</button>
     <button data-tab="clientes">Clientes</button>
   </div>
 
@@ -146,18 +146,18 @@
         <div class="s"><div class="k">Tarjeta / Link</div><div class="v" id="s-tl">Q0</div></div>
       </div>
 
-      <div class="sec-h"><h3>Depósitos a clientes</h3><span class="muted">Activá "Descuenta envíos" o cambiá la comisión y queda guardado para ese cliente.</span></div>
+      <div class="sec-h"><h3>1 · Efectivo por motorista</h3><span class="muted">Lo que cada motorista tiene que entregar. Después de guardar, se cuadra en la pestaña "Cuadrar y depositar".</span></div>
+      <div class="panel tw"><table class="tbl" id="t-mot">
+        <thead><tr><th>Motorista</th><th class="r">Entregados</th><th class="r">Efectivo a entregar</th><th class="r">Tarjeta</th><th class="r">Link</th></tr></thead>
+        <tbody></tbody><tfoot></tfoot>
+      </table></div>
+
+      <div class="sec-h"><h3>2 · Depósitos a clientes</h3><span class="muted">Activá "Descuenta envíos" o cambiá la comisión y queda guardado para ese cliente.</span></div>
       <div class="panel tw"><table class="tbl" id="t-cli">
         <thead><tr><th>Cliente</th><th class="r">Entregados</th><th class="r">Efectivo</th><th class="r">Envíos</th><th>Descuenta envíos</th><th class="r">Monto</th><th class="r">Comisión %</th><th class="r">Comisión</th><th class="r">A depositar</th><th class="r">Tarjeta</th><th class="r">Link</th></tr></thead>
         <tbody></tbody><tfoot></tfoot>
       </table></div>
       <div class="help" id="sin-cobro"></div>
-
-      <div class="sec-h"><h3>Efectivo por motorista</h3><span class="muted">Lo que cada motorista tiene que entregar. El depósito real se anota en "Pendientes y registros".</span></div>
-      <div class="panel tw"><table class="tbl" id="t-mot">
-        <thead><tr><th>Motorista</th><th class="r">Entregados</th><th class="r">Efectivo a entregar</th><th class="r">Tarjeta</th><th class="r">Link</th></tr></thead>
-        <tbody></tbody><tfoot></tfoot>
-      </table></div>
     </div>
   </section>
 
@@ -171,20 +171,21 @@
     </div>
     <div class="status" id="r-status"></div>
     <div class="rstats">
-      <div class="s warn"><div class="k">Por depositar a clientes</div><div class="v" id="p-dep">Q0</div></div>
-      <div class="s warn"><div class="k">Sin procesar</div><div class="v" id="p-proc">0</div></div>
-      <div class="s warn"><div class="k">Pendiente motoristas</div><div class="v" id="p-mot">Q0</div></div>
+      <div class="s warn"><div class="k">1 · Motoristas por cuadrar</div><div class="v" id="p-motn">0</div></div>
+      <div class="s warn"><div class="k">2 · Clientes por cuadrar</div><div class="v" id="p-cua">0</div></div>
+      <div class="s warn"><div class="k">3 · Por depositar</div><div class="v" id="p-dep">Q0</div></div>
+      <div class="s warn"><div class="k">Por recibir de motoristas</div><div class="v" id="p-mot">Q0</div></div>
     </div>
 
-    <div class="sec-h"><h3>Clientes</h3></div>
-    <div class="panel tw"><table class="tbl" id="r-cli">
-      <thead><tr><th>Fecha</th><th>Cliente</th><th class="r">Monto</th><th class="r">Comisión</th><th class="r">A depositar</th><th>Depositado</th><th>Procesado</th><th>Comentario</th></tr></thead>
+    <div class="sec-h"><h3>Paso 1 · Cuadrar motoristas</h3><span class="muted">Anotá lo que entregó cada uno y marcá "Cuadrar".</span></div>
+    <div class="panel tw"><table class="tbl" id="r-mot">
+      <thead><tr><th>Fecha</th><th>Motorista</th><th class="r">Efectivo</th><th class="r">Depósito real</th><th class="r">Pendiente</th><th>Cuadrado</th><th>Comentario</th></tr></thead>
       <tbody></tbody>
     </table></div>
 
-    <div class="sec-h"><h3>Motoristas</h3></div>
-    <div class="panel tw"><table class="tbl" id="r-mot">
-      <thead><tr><th>Fecha</th><th>Motorista</th><th class="r">Efectivo</th><th class="r">Depósito real</th><th class="r">Pendiente</th><th>Cuadrado</th><th>Comentario</th></tr></thead>
+    <div class="sec-h"><h3>Paso 2 y 3 · Cuadrar clientes y depositar</h3><span class="muted">Primero "Cuadrar" el cliente; después se habilita "Depositar".</span></div>
+    <div class="panel tw"><table class="tbl" id="r-cli">
+      <thead><tr><th>Fecha</th><th>Cliente</th><th class="r">Monto</th><th class="r">Comisión</th><th class="r">A depositar</th><th>2 · Cuadrado</th><th>3 · Depositado</th><th>Procesado</th><th>Comentario</th></tr></thead>
       <tbody></tbody>
     </table></div>
   </section>
@@ -214,7 +215,7 @@ const who=()=>{ const e=(USER&&USER.email)||''; return e.split('@')[0]||'equipo'
 const fmtD=d=>{ if(!d) return ''; const [y,m,dd]=String(d).slice(0,10).split('-'); return `${dd}/${m}/${y}`; };
 const today=()=>{ const p=x=>String(x).padStart(2,'0'); const d=new Date(); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
 function status(el,type,msg){ el.className='status show '+type; el.innerHTML=(type==='work'?'<span class="spin"></span>':'')+msg; if(type==='ok') setTimeout(()=>el.classList.remove('show'),4000); }
-function dbErr(e){ const m=(e&&e.message)||String(e); if(/cuadre_|relation|schema cache|does not exist/i.test(m)) return 'Faltan las tablas de cuadres en la base de datos: corré de nuevo <b>supabase/schema.sql</b> en el SQL Editor de Supabase.'; return 'Error: '+esc(m); }
+function dbErr(e){ const m=(e&&e.message)||String(e); if(/cuadre_|relation|schema cache|does not exist|column/i.test(m)) return 'A la base de datos le falta una actualización de Cuadres: corré el último archivo de <b>supabase/migrations</b> (cuadres) en el SQL Editor de Supabase.'; return 'Error: '+esc(m); }
 
 /* ---------- configuración de clientes ---------- */
 async function loadCfg(){
@@ -367,27 +368,31 @@ async function loadRegistros(){
   let qm=window.sb.from('cuadre_motoristas').select('*').order('fecha',{ascending:false}).order('motorista');
   if(d){ qc=qc.gte('fecha',d); qm=qm.gte('fecha',d); }
   if(h){ qc=qc.lte('fecha',h); qm=qm.lte('fecha',h); }
-  if(pend){ qc=qc.or('depositado.eq.false,procesado.eq.false'); qm=qm.or('depositado.eq.false,pendiente.neq.0'); }
+  if(pend){ qc=qc.or('cuadrado.eq.false,depositado.eq.false,procesado.eq.false'); qm=qm.or('depositado.eq.false,pendiente.neq.0'); }
   const [rc,rm]=await Promise.all([qc.limit(1000),qm.limit(1000)]);
   if(rc.error||rm.error){ status(st,'err',dbErr(rc.error||rm.error)); return; }
   st.classList.remove('show');
   const C=rc.data||[], M=rm.data||[];
   const stamp=(by,at)=>by?`<span class="who">${esc(by)}${at?' · '+new Date(at).toLocaleDateString('es-GT',{day:'2-digit',month:'2-digit'}):''}</span>`:'';
-  $('#r-cli tbody').innerHTML=C.length?C.map(c=>`<tr class="${(!c.depositado||!c.procesado)?'pend':''}" data-id="${c.id}">
+  const motPend={}; M.forEach(m=>{ if(!m.depositado) motPend[m.fecha]=(motPend[m.fecha]||0)+1; });
+  $('#r-cli').dataset.motpend=JSON.stringify(motPend);
+  $('#r-cli tbody').innerHTML=C.length?C.map(c=>`<tr class="${(!c.cuadrado||!c.depositado||!c.procesado)?'pend':''}" data-id="${c.id}" data-fecha="${c.fecha}">
     <td>${fmtD(c.fecha)}</td><td><b>${esc(c.cliente)}</b></td><td class="num">${Q(c.monto)}</td><td class="num">${Q(c.comision)}</td><td class="num strong">${Q(c.deposito)}</td>
-    <td><button class="pill ${c.depositado?'on':''}" data-act="dep">${c.depositado?'✓ Depositado':'Marcar'}</button>${stamp(c.depositado_por,c.depositado_at)}</td>
+    <td><button class="pill ${c.cuadrado?'on':''}" data-act="cua">${c.cuadrado?'✓ Cuadrado':'Cuadrar'}</button>${stamp(c.cuadrado_por,c.cuadrado_at)}</td>
+    <td><button class="pill ${c.depositado?'on':''}" data-act="dep" ${!c.cuadrado&&!c.depositado?'disabled title="Primero cuadrá el cliente"':''}>${c.depositado?'✓ Depositado':'Depositar'}</button>${stamp(c.depositado_por,c.depositado_at)}</td>
     <td><button class="pill ${c.procesado?'on':''}" data-act="proc">${c.procesado?'✓ Procesado':'Marcar'}</button>${stamp(c.procesado_por,c.procesado_at)}</td>
     <td><input type="text" data-act="com" value="${esc(c.comentario||'')}" placeholder="—"></td></tr>`).join('')
-    :'<tr><td colspan="8" class="sub">Nada pendiente 🎉</td></tr>';
+    :'<tr><td colspan="9" class="sub">Nada pendiente 🎉</td></tr>';
   $('#r-mot tbody').innerHTML=M.length?M.map(m=>`<tr class="${(!m.depositado||+m.pendiente)?'pend':''}" data-id="${m.id}" data-ef="${m.efectivo}">
     <td>${fmtD(m.fecha)}</td><td><b>${esc(m.motorista)}</b></td><td class="num">${Q(m.efectivo)}</td>
     <td class="r"><input type="number" class="w-n" step="0.01" data-act="real" value="${m.deposito_real??''}" placeholder="${(+m.efectivo).toFixed(2)}"></td>
-    <td class="num ${+m.pendiente>0?'neg':''}">${Q(m.pendiente)}</td>
-    <td><button class="pill ${m.depositado?'on':''}" data-act="cuad">${m.depositado?'✓ Cuadrado':'Marcar'}</button>${stamp(m.cuadrado_por,m.cuadrado_at)}</td>
+    <td class="num ${m.deposito_real!=null&&+m.pendiente>0?'neg':''}">${m.deposito_real==null?'<span class="sub">—</span>':Q(m.pendiente)}</td>
+    <td><button class="pill ${m.depositado?'on':''}" data-act="cuad">${m.depositado?'✓ Cuadrado':'Cuadrar'}</button>${stamp(m.cuadrado_por,m.cuadrado_at)}</td>
     <td><input type="text" data-act="com" value="${esc(m.comentario||'')}" placeholder="—"></td></tr>`).join('')
     :'<tr><td colspan="7" class="sub">Nada pendiente 🎉</td></tr>';
   $('#p-dep').textContent=Q(C.filter(c=>!c.depositado).reduce((s,c)=>s+(+c.deposito),0));
-  $('#p-proc').textContent=C.filter(c=>!c.procesado).length;
+  $('#p-cua').textContent=C.filter(c=>!c.cuadrado).length;
+  $('#p-motn').textContent=M.filter(m=>!m.depositado).length;
   $('#p-mot').textContent=Q(M.reduce((s,m)=>s+(+m.pendiente||0),0));
 }
 $('#r-load').addEventListener('click',loadRegistros);
@@ -398,8 +403,15 @@ async function upd(tabla,id,patch){
 }
 $('#r-cli').addEventListener('click',async e=>{
   const b=e.target.closest('button[data-act]'); if(!b) return; const id=b.closest('tr').dataset.id; b.disabled=true;
-  const on=!b.classList.contains('on'), now=new Date().toISOString();
-  const p=b.dataset.act==='dep'?{depositado:on,depositado_por:on?who():null,depositado_at:on?now:null}:{procesado:on,procesado_por:on?who():null,procesado_at:on?now:null};
+  const on=!b.classList.contains('on'), now=new Date().toISOString(), act=b.dataset.act, tr=b.closest('tr');
+  if(act==='cua' && on){
+    const pend=(JSON.parse($('#r-cli').dataset.motpend||'{}'))[tr.dataset.fecha]||0;
+    if(pend && !confirm(`Todavía hay ${pend} motorista(s) sin cuadrar del ${fmtD(tr.dataset.fecha)}. ¿Cuadrar el cliente igual?`)){ b.disabled=false; return; }
+  }
+  if(act==='cua' && !on && tr.querySelector('[data-act="dep"]').classList.contains('on')){ alert('Este cliente ya está depositado. Desmarcá primero el depósito.'); b.disabled=false; return; }
+  const p=act==='cua'?{cuadrado:on,cuadrado_por:on?who():null,cuadrado_at:on?now:null}
+        :act==='dep'?{depositado:on,depositado_por:on?who():null,depositado_at:on?now:null}
+        :{procesado:on,procesado_por:on?who():null,procesado_at:on?now:null};
   if(await upd('cuadre_clientes',id,p)) loadRegistros(); else b.disabled=false;
 });
 $('#r-cli').addEventListener('change',async e=>{ const t=e.target.closest('[data-act="com"]'); if(t) upd('cuadre_clientes',t.closest('tr').dataset.id,{comentario:t.value.trim()||null}); });

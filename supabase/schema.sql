@@ -555,3 +555,8 @@ create index if not exists cuadre_motoristas_fecha_idx on public.cuadre_motorist
 alter table public.cuadre_motoristas enable row level security;
 drop policy if exists "team_all" on public.cuadre_motoristas;
 create policy "team_all" on public.cuadre_motoristas for all to authenticated using (true) with check (true);
+
+-- Cuadres: paso "cuadrar cliente" antes de depositar (flujo: motoristas → clientes → depósito).
+alter table public.cuadre_clientes add column if not exists cuadrado      boolean not null default false;
+alter table public.cuadre_clientes add column if not exists cuadrado_por  text;
+alter table public.cuadre_clientes add column if not exists cuadrado_at   timestamptz;
