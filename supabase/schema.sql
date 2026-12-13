@@ -566,3 +566,6 @@ alter table public.cuadre_clientes add column if not exists cuadrado_at   timest
 alter table public.cuadre_motoristas add column if not exists gasto_dropper  numeric(12,2) not null default 0;
 alter table public.cuadre_motoristas add column if not exists gasto_motivo   text;
 alter table public.cuadre_motoristas add column if not exists descuento      numeric(12,2) not null default 0;
+
+-- Cuadres de motoristas: multiplicador del descuento por descuadre (×1 a ×5, 2 por defecto).
+alter table public.cuadre_motoristas add column if not exists multiplicador smallint not null default 2;

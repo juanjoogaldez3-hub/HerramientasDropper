@@ -72,6 +72,7 @@
   .filters input[type=date]{font-family:inherit;border:1px solid #cdd8cf;border-radius:9px;padding:7px 9px}
   .chk{display:inline-flex;align-items:center;gap:6px;font-size:.84rem;font-weight:600;color:var(--muted);cursor:pointer}
   .bsm{width:auto!important;padding:8px 14px!important;font-size:.85rem!important}
+  .tbl select.msel{font-family:inherit;font-size:.85rem;border:1px solid #cdd8cf;border-radius:9px;padding:6px 6px;background:#fcfdfc}
   .help{color:var(--muted);font-size:.82rem;margin-top:8px;line-height:1.5}
 </style>
 </head>
@@ -178,13 +179,13 @@
     </div>
     <div class="rstats">
       <div class="s warn"><div class="k">Descuadres (faltante)</div><div class="v" id="p-falt">Q0</div></div>
-      <div class="s warn"><div class="k">A descontar a motoristas (×2)</div><div class="v" id="p-desc">Q0</div></div>
+      <div class="s warn"><div class="k">A descontar a motoristas</div><div class="v" id="p-desc">Q0</div></div>
       <div class="s"><div class="k">Gastos que tomó Dropper</div><div class="v" id="p-gasto">Q0</div></div>
     </div>
 
-    <div class="sec-h"><h3>Paso 1 · Cuadrar motoristas</h3><span class="muted">Anotá lo que Dropper tomó (gasolina, parqueo…) y lo que entregó. Si falta plata, se descuenta el doble; lo que tomó Dropper no.</span></div>
+    <div class="sec-h"><h3>Paso 1 · Cuadrar motoristas</h3><span class="muted">Anotá lo que Dropper tomó (gasolina, parqueo…) y lo que entregó. Si falta plata, se descuenta el faltante × el multiplicador (×2 por defecto); lo que tomó Dropper no.</span></div>
     <div class="panel tw"><table class="tbl" id="r-mot">
-      <thead><tr><th>Fecha</th><th>Motorista</th><th class="r">Efectivo</th><th class="r">Tomado por Dropper</th><th>Motivo</th><th class="r">Debe entregar</th><th class="r">Depósito real</th><th class="r">Faltante</th><th class="r">A descontar ×2</th><th>Cuadrado</th><th>Comentario</th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Motorista</th><th class="r">Efectivo</th><th class="r">Tomado por Dropper</th><th>Motivo</th><th class="r">Debe entregar</th><th class="r">Depósito real</th><th class="r">Faltante</th><th>Multiplicar</th><th class="r">A descontar</th><th>Cuadrado</th><th>Comentario</th></tr></thead>
       <tbody></tbody>
     </table></div>
 
@@ -356,8 +357,8 @@ $('#btn-save').addEventListener('click',async()=>{
     let {error}=await window.sb.from('cuadre_clientes').upsert(cli,{onConflict:'fecha,cliente_ruta'}); if(error) throw error;
     ({error}=await window.sb.from('cuadre_motoristas').upsert(mot,{onConflict:'fecha,motorista'})); if(error) throw error;
     // recalcular pendiente de motoristas que ya tenían depósito real anotado
-    const {data:ms}=await window.sb.from('cuadre_motoristas').select('id,efectivo,deposito_real,gasto_dropper').eq('fecha',fecha);
-    for(const m of ms||[]) await window.sb.from('cuadre_motoristas').update(calcMot(+m.efectivo,+m.gasto_dropper||0,m.deposito_real)).eq('id',m.id);
+    const {data:ms}=await window.sb.from('cuadre_motoristas').select('id,efectivo,deposito_real,gasto_dropper,multiplicador').eq('fecha',fecha);
+    for(const m of ms||[]) await window.sb.from('cuadre_motoristas').update(calcMot(+m.efectivo,+m.gasto_dropper||0,m.deposito_real,false,m.multiplicador)).eq('id',m.id);
     status($('#status'),'ok',`Cuadre del ${fmtD(fecha)} guardado: ${cli.length} clientes y ${mot.length} motoristas.`);
   }catch(e){ console.error(e); status($('#status'),'err',dbErr(e)); }
   btn.disabled=false;
@@ -395,10 +396,11 @@ async function loadRegistros(){
     <td class="num">${Q(debe)}</td>
     <td class="r"><input type="number" class="w-n" step="0.01" data-act="real" value="${m.deposito_real??''}" placeholder="${debe.toFixed(2)}"></td>
     <td class="num ${m.deposito_real!=null&&+m.pendiente>0?'neg':''}">${m.deposito_real==null?'<span class="sub">—</span>':(+m.pendiente<0?'<span class="sub">Sobró '+Q(-m.pendiente)+'</span>':Q(m.pendiente))}</td>
+    <td><select data-act="mult" class="msel">${[1,2,3,4,5].map(x=>`<option value="${x}" ${x===(+m.multiplicador||2)?'selected':''}>×${x}</option>`).join('')}</select></td>
     <td class="num ${+m.descuento>0?'neg':''}">${+m.descuento>0?Q(m.descuento):'<span class="sub">—</span>'}</td>
     <td><button class="pill ${m.depositado?'on':''}" data-act="cuad">${m.depositado?'✓ Cuadrado':'Cuadrar'}</button>${stamp(m.cuadrado_por,m.cuadrado_at)}</td>
     <td><input type="text" data-act="com" value="${esc(m.comentario||'')}" placeholder="—"></td></tr>`; }).join('')
-    :'<tr><td colspan="11" class="sub">Nada pendiente 🎉</td></tr>';
+    :'<tr><td colspan="12" class="sub">Nada pendiente 🎉</td></tr>';
   $('#p-dep').textContent=Q(C.filter(c=>!c.depositado).reduce((s,c)=>s+(+c.deposito),0));
   $('#p-cua').textContent=C.filter(c=>!c.cuadrado).length;
   $('#p-motn').textContent=M.filter(m=>!m.depositado).length;
@@ -409,12 +411,13 @@ async function loadRegistros(){
 }
 $('#r-load').addEventListener('click',loadRegistros);
 $('#r-pend').addEventListener('change',loadRegistros);
-// Faltante = efectivo − lo que tomó Dropper − depósito real. Se descuenta el doble del faltante; lo de Dropper no.
-function calcMot(ef,gasto,real,todo){
+// Faltante = efectivo − lo que tomó Dropper − depósito real. Se descuenta el faltante × multiplicador (2 por defecto); lo de Dropper no.
+function calcMot(ef,gasto,real,todo,mult){
+  mult=Math.min(5,Math.max(1,Math.round(+mult||2)));
   gasto=r2(Math.max(0,gasto||0)); const debe=r2(ef-gasto);
   if(todo) real=debe;
   const pend=real==null?debe:r2(debe-real);
-  return {gasto_dropper:gasto, deposito_real:real==null?null:r2(real), pendiente:pend, descuento:real==null?0:r2(Math.max(0,pend)*2)};
+  return {gasto_dropper:gasto, deposito_real:real==null?null:r2(real), pendiente:pend, multiplicador:mult, descuento:real==null?0:r2(Math.max(0,pend)*mult)};
 }
 async function upd(tabla,id,patch){
   const {error}=await window.sb.from(tabla).update({...patch,updated_at:new Date().toISOString()}).eq('id',id);
@@ -438,7 +441,7 @@ $('#r-mot').addEventListener('click',async e=>{
   const b=e.target.closest('button[data-act="cuad"]'); if(!b) return; const tr=b.closest('tr'); b.disabled=true;
   const on=!b.classList.contains('on'); const p={depositado:on,cuadrado_por:on?who():null,cuadrado_at:on?new Date().toISOString():null};
   // al marcar cuadrado sin depósito real anotado, se asume que entregó todo
-  const inp=tr.querySelector('[data-act="real"]'); if(on && inp.value===''){ Object.assign(p,calcMot(+tr.dataset.ef,num(tr.querySelector('[data-act="gasto"]').value),null,true)); }
+  const inp=tr.querySelector('[data-act="real"]'); if(on && inp.value===''){ Object.assign(p,calcMot(+tr.dataset.ef,num(tr.querySelector('[data-act="gasto"]').value),null,true,tr.querySelector('[data-act="mult"]').value)); }
   if(await upd('cuadre_motoristas',tr.dataset.id,p)) loadRegistros(); else b.disabled=false;
 });
 $('#r-mot').addEventListener('change',async e=>{
@@ -446,7 +449,7 @@ $('#r-mot').addEventListener('change',async e=>{
   if(t.dataset.act==='com'){ upd('cuadre_motoristas',tr.dataset.id,{comentario:t.value.trim()||null}); return; }
   if(t.dataset.act==='motivo'){ upd('cuadre_motoristas',tr.dataset.id,{gasto_motivo:t.value.trim()||null}); return; }
   const g=num(tr.querySelector('[data-act="gasto"]').value), rv=tr.querySelector('[data-act="real"]').value;
-  if(await upd('cuadre_motoristas',tr.dataset.id,calcMot(+tr.dataset.ef,g,rv===''?null:num(rv)))) loadRegistros();
+  if(await upd('cuadre_motoristas',tr.dataset.id,calcMot(+tr.dataset.ef,g,rv===''?null:num(rv),false,tr.querySelector('[data-act="mult"]').value))) loadRegistros();
 });
 
 /* ---------- configuración de clientes (pestaña) ---------- */
