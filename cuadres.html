@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cuadres de depósitos · Herramientas Dropper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/app.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/supabaseClient.js"></script>
+<script src="assets/js/auth-guard.js"></script>
+<script src="assets/js/brand.js"></script>
+<script src="assets/js/nav.js"></script>
+<style>
+  .drop{padding:42px 28px;text-align:center;cursor:pointer;position:relative;border:2px dashed #cdd8cf;
+    border-radius:var(--radius);background:var(--white);transition:.22s ease;overflow:hidden}
+  .drop:hover{border-color:var(--green);background:#fbfdfb}
+  .drop.drag{border-color:var(--green);background:var(--lime-soft);transform:scale(.997)}
+  .drop .ic{width:58px;height:58px;border-radius:50%;margin:0 auto 14px;background:var(--lime-soft);
+    display:grid;place-items:center;color:var(--green-dk)}
+  .drop h2{font-family:'Sora',sans-serif;font-weight:700;font-size:1.15rem;letter-spacing:-.01em}
+  .drop p{color:var(--muted);font-size:.92rem;margin-top:6px}
+  .drop .hint{margin-top:13px;font-size:.78rem;color:#8a988e}
+  input[type=file]{display:none}
+  .status{margin-top:16px;font-size:.9rem;display:none;align-items:center;gap:9px;padding:12px 16px;border-radius:12px}
+  .status.show{display:flex}
+  .status.err{background:#fdecea;color:#a3261a;border:1px solid #f5c6c0}
+  .status.work{background:var(--lime-soft);color:var(--green-dk);border:1px solid #c4e3cd}
+  .status.ok{background:var(--lime-soft);color:var(--green-dk);border:1px solid #c4e3cd}
+  .spin{width:15px;height:15px;border:2px solid #bcd9c4;border-top-color:var(--green-dk);border-radius:50%;animation:sp .7s linear infinite;flex:none}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  .tabs{display:flex;gap:6px;margin:4px 0 18px;flex-wrap:wrap}
+  .tabs button{font-family:inherit;font-weight:600;font-size:.88rem;border:1px solid var(--line);background:var(--white);
+    color:var(--muted);border-radius:30px;padding:8px 16px;cursor:pointer}
+  .tabs button.active{background:var(--green);border-color:var(--green);color:#fff}
+  .rstats{display:flex;gap:14px;margin:16px 0 14px;flex-wrap:wrap}
+  .rstats .s{flex:1;min-width:130px;background:var(--white);border:1px solid var(--line);border-radius:14px;padding:14px 18px;box-shadow:var(--shadow)}
+  .rstats .s .k{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+  .rstats .s .v{font-family:'Sora',sans-serif;font-weight:800;font-size:1.35rem;color:var(--green-dk);margin-top:2px}
+  .rstats .s.warn .v{color:#b07d00}
+  .sec-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:22px 0 10px}
+  .sec-h h3{font-family:'Sora',sans-serif;font-size:1.05rem;font-weight:700}
+  .sec-h .sp{flex:1}
+  .sec-h .muted{color:var(--muted);font-size:.84rem}
+  .tw{overflow-x:auto}
+  table.tbl{width:100%;border-collapse:collapse;font-size:.85rem;min-width:760px}
+  .tbl th{text-align:left;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
+    font-weight:700;padding:10px 8px;background:var(--grey);border-bottom:1px solid var(--line);white-space:nowrap}
+  .tbl th.r,.tbl td.r{text-align:right}
+  .tbl td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .tbl tfoot td{font-weight:800;font-family:'Sora',sans-serif;background:var(--grey)}
+  .tbl .num{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;text-align:right}
+  .tbl .strong{font-weight:800;color:var(--green-dk)}
+  .tbl .sub{color:var(--muted);font-size:.74rem}
+  .tbl input[type=text],.tbl input[type=number]{font-family:inherit;font-size:.85rem;border:1px solid #cdd8cf;border-radius:9px;padding:6px 8px;background:#fcfdfc;width:100%}
+  .tbl input.w-n{width:96px;text-align:right}
+  .tbl input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(31,122,61,.12)}
+  .tbl tr.pend td{background:#fffcf2}
+  .pill{display:inline-flex;align-items:center;gap:5px;font-size:.74rem;font-weight:700;border-radius:20px;padding:4px 10px;
+    border:1px solid var(--line);background:var(--white);color:var(--muted);cursor:pointer;white-space:nowrap;font-family:inherit}
+  .pill.on{background:var(--lime-soft);border-color:#c4e3cd;color:var(--green-dk)}
+  .pill:disabled{cursor:default;opacity:.6}
+  .who{display:block;font-size:.68rem;color:var(--muted);margin-top:3px;white-space:nowrap}
+  .neg{color:#a3261a}
+  .filters{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+  .filters label{font-size:.75rem;font-weight:600;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+  .filters input[type=date]{font-family:inherit;border:1px solid #cdd8cf;border-radius:9px;padding:7px 9px}
+  .chk{display:inline-flex;align-items:center;gap:6px;font-size:.84rem;font-weight:600;color:var(--muted);cursor:pointer}
+  .bsm{width:auto!important;padding:8px 14px!important;font-size:.85rem!important}
+  .help{color:var(--muted);font-size:.82rem;margin-top:8px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <a class="brand" id="brand-link" href="inicio.html"><img id="brand-logo" alt="Dropper · Herramientas"></a>
+    <nav class="nav" id="main-nav">
+      <div class="nav-links">
+        <a href="inicio.html">Inicio</a>
+        <a href="generador.html">Generador</a>
+        <a href="pagos.html">Pagos</a>
+        <a href="comisiones.html">Comisiones</a>
+        <a href="productividad.html">Productividad</a>
+        <a href="metodos.html">Métodos</a>
+        <a href="distribucion.html">Distribución</a>
+        <a href="cobertura.html">Cobertura</a>
+        <a href="mps.html">MPS</a>
+        <a href="cuadres.html" class="active">Cuadres</a>
+        <a href="motoristas.html">Motoristas</a>
+        <a href="asistencia.html">Asistencia</a>
+        <a href="marcaje.html">Marcaje</a>
+        <a href="whatsapp.html">WhatsApp</a>
+        <a href="temu.html">Temu</a>
+        <a href="historial.html">Historial</a>
+      </div>
+      <span class="nav-sep"></span>
+      <span class="nav-av" id="nav-av"></span>
+      <a href="#" class="nav-logout" id="logout">Salir</a>
+    </nav>
+  </div>
+
+  <div class="page-head">
+    <div>
+      <h2>Cuadres de depósitos</h2>
+      <div class="sub">Subí el Excel de ruta del sistema y obtené cuánto depositar a cada cliente y cuánto debe entregar cada motorista.</div>
+    </div>
+  </div>
+
+  <div class="notice" id="notice">Vista previa sin sesión: podés calcular el cuadre, pero no se guarda.</div>
+
+  <div class="tabs">
+    <button class="active" data-tab="dia">Cuadre del día</button>
+    <button data-tab="registros">Pendientes y registros</button>
+    <button data-tab="clientes">Clientes</button>
+  </div>
+
+  <!-- ================= CUADRE DEL DÍA ================= -->
+  <section id="v-dia">
+    <div class="drop" id="drop">
+      <input type="file" id="file" accept=".xlsx,.xls">
+      <div class="ic">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      </div>
+      <h2>Subí el Excel de ruta (Entregas)</h2>
+      <p>Toma los pedidos <b>entregados</b> y cobrados en <b>efectivo</b>, por cliente y por motorista.</p>
+      <div class="hint">Tarjeta y link de pago se muestran como referencia, no se depositan</div>
+    </div>
+    <div class="status" id="status"></div>
+
+    <div id="dia-out" hidden>
+      <div class="sec-h">
+        <div class="filters"><label>Fecha del cuadre<input type="date" id="d-fecha"></label></div>
+        <span class="sp"></span>
+        <button class="btn btn-primary bsm" id="btn-save">Guardar cuadre del día</button>
+      </div>
+      <div class="rstats">
+        <div class="s"><div class="k">Efectivo cobrado</div><div class="v" id="s-ef">Q0</div></div>
+        <div class="s"><div class="k">A depositar a clientes</div><div class="v" id="s-dep">Q0</div></div>
+        <div class="s"><div class="k">Envíos descontados</div><div class="v" id="s-env">Q0</div></div>
+        <div class="s"><div class="k">Tarjeta / Link</div><div class="v" id="s-tl">Q0</div></div>
+      </div>
+
+      <div class="sec-h"><h3>Depósitos a clientes</h3><span class="muted">Activá "Descuenta envíos" o cambiá la comisión y queda guardado para ese cliente.</span></div>
+      <div class="panel tw"><table class="tbl" id="t-cli">
+        <thead><tr><th>Cliente</th><th class="r">Entregados</th><th class="r">Efectivo</th><th class="r">Envíos</th><th>Descuenta envíos</th><th class="r">Monto</th><th class="r">Comisión %</th><th class="r">Comisión</th><th class="r">A depositar</th><th class="r">Tarjeta</th><th class="r">Link</th></tr></thead>
+        <tbody></tbody><tfoot></tfoot>
+      </table></div>
+      <div class="help" id="sin-cobro"></div>
+
+      <div class="sec-h"><h3>Efectivo por motorista</h3><span class="muted">Lo que cada motorista tiene que entregar. El depósito real se anota en "Pendientes y registros".</span></div>
+      <div class="panel tw"><table class="tbl" id="t-mot">
+        <thead><tr><th>Motorista</th><th class="r">Entregados</th><th class="r">Efectivo a entregar</th><th class="r">Tarjeta</th><th class="r">Link</th></tr></thead>
+        <tbody></tbody><tfoot></tfoot>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- ================= REGISTROS ================= -->
+  <section id="v-registros" hidden>
+    <div class="filters">
+      <label>Desde<input type="date" id="r-desde"></label>
+      <label>Hasta<input type="date" id="r-hasta"></label>
+      <label class="chk" style="flex-direction:row;align-self:center"><input type="checkbox" id="r-pend" checked> Solo pendientes</label>
+      <button class="btn btn-ghost bsm" id="r-load">Actualizar</button>
+    </div>
+    <div class="status" id="r-status"></div>
+    <div class="rstats">
+      <div class="s warn"><div class="k">Por depositar a clientes</div><div class="v" id="p-dep">Q0</div></div>
+      <div class="s warn"><div class="k">Sin procesar</div><div class="v" id="p-proc">0</div></div>
+      <div class="s warn"><div class="k">Pendiente motoristas</div><div class="v" id="p-mot">Q0</div></div>
+    </div>
+
+    <div class="sec-h"><h3>Clientes</h3></div>
+    <div class="panel tw"><table class="tbl" id="r-cli">
+      <thead><tr><th>Fecha</th><th>Cliente</th><th class="r">Monto</th><th class="r">Comisión</th><th class="r">A depositar</th><th>Depositado</th><th>Procesado</th><th>Comentario</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+
+    <div class="sec-h"><h3>Motoristas</h3></div>
+    <div class="panel tw"><table class="tbl" id="r-mot">
+      <thead><tr><th>Fecha</th><th>Motorista</th><th class="r">Efectivo</th><th class="r">Depósito real</th><th class="r">Pendiente</th><th>Cuadrado</th><th>Comentario</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <!-- ================= CLIENTES ================= -->
+  <section id="v-clientes" hidden>
+    <div class="sec-h"><h3>Configuración por cliente</h3><span class="sp"></span><button class="btn btn-ghost bsm" id="c-add">Agregar cliente</button></div>
+    <div class="help">El <b>nombre en la ruta</b> tiene que ser igual al que trae el Excel del sistema. El <b>nombre corto</b> es el que se usa en los cuadres (por ejemplo, MPS Nutrition → Japi).</div>
+    <div class="status" id="c-status"></div>
+    <div class="panel tw" style="margin-top:12px"><table class="tbl" id="t-cfg">
+      <thead><tr><th>Nombre en la ruta</th><th>Nombre corto</th><th>Descuenta envíos</th><th class="r">Comisión %</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+let PREVIEW=true, USER=null, CFG={}, DIA=null;
+const Q=n=>'Q'+(Math.round((+n||0)*100)/100).toLocaleString('es-GT',{minimumFractionDigits:2,maximumFractionDigits:2});
+const r2=n=>Math.round((+n||0)*100)/100;
+const num=v=>{ if(v==null||v==='') return 0; if(typeof v==='number') return v; const n=parseFloat(String(v).replace(/[Q,\s]/g,'')); return isNaN(n)?0:n; };
+const norm=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const who=()=>{ const e=(USER&&USER.email)||''; return e.split('@')[0]||'equipo'; };
+const fmtD=d=>{ if(!d) return ''; const [y,m,dd]=String(d).slice(0,10).split('-'); return `${dd}/${m}/${y}`; };
+const today=()=>{ const p=x=>String(x).padStart(2,'0'); const d=new Date(); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
+function status(el,type,msg){ el.className='status show '+type; el.innerHTML=(type==='work'?'<span class="spin"></span>':'')+msg; if(type==='ok') setTimeout(()=>el.classList.remove('show'),4000); }
+function dbErr(e){ const m=(e&&e.message)||String(e); if(/cuadre_|relation|schema cache|does not exist/i.test(m)) return 'Faltan las tablas de cuadres en la base de datos: corré de nuevo <b>supabase/schema.sql</b> en el SQL Editor de Supabase.'; return 'Error: '+esc(m); }
+
+/* ---------- configuración de clientes ---------- */
+async function loadCfg(){
+  CFG={};
+  if(PREVIEW||!window.sb) return;
+  const {data,error}=await window.sb.from('cuadre_clientes_cfg').select('*');
+  if(error){ status($('#status'),'err',dbErr(error)); return; }
+  (data||[]).forEach(c=>CFG[c.nombre]=c);
+}
+function cfgDe(nombre){ return CFG[nombre]||{nombre,alias:nombre,descuenta_envios:false,comision_pct:0}; }
+async function saveCfg(c){
+  CFG[c.nombre]=c;
+  if(PREVIEW||!window.sb) return;
+  const {error}=await window.sb.from('cuadre_clientes_cfg').upsert({nombre:c.nombre,alias:c.alias||c.nombre,descuenta_envios:!!c.descuenta_envios,comision_pct:num(c.comision_pct),updated_at:new Date().toISOString(),updated_by:who()});
+  if(error) status($('#status'),'err',dbErr(error));
+}
+
+/* ---------- lectura del Excel de ruta ---------- */
+const COLS={fecha:'fecha de entrega',cliente:'nombre del cliente',orden:'numero de orden',precio:'precio del paquete',envio:'precio de entrega',total:'precio total',estado:'estado',mensajero:'nombre del mensajero',pagadoPor:'pagado por',pagoReal:'metodo de pago real'};
+function leerRuta(wb){
+  const ws=wb.Sheets['Entregas']||wb.Sheets[wb.SheetNames[0]];
+  const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
+  const hi=aoa.findIndex(r=>r.some(c=>norm(c)==='nombre del cliente'));
+  if(hi<0) throw new Error('No encontré la columna "Nombre del Cliente". ¿Es el Excel de ruta (hoja Entregas)?');
+  const H=aoa[hi].map(norm), idx={};
+  for(const [k,v] of Object.entries(COLS)){ idx[k]=H.indexOf(v); }
+  for(const k of ['cliente','estado','pagoReal','total']) if(idx[k]<0) throw new Error('Falta la columna "'+COLS[k]+'" en el Excel.');
+  return aoa.slice(hi+1).filter(r=>r.some(c=>c!=='')).map(r=>{ const g=k=>idx[k]>=0?r[idx[k]]:''; return {
+    fecha:g('fecha'), cliente:String(g('cliente')||'').trim(), estado:norm(g('estado')), mensajero:String(g('mensajero')||'').replace(/\s+/g,' ').trim(),
+    precio:num(g('precio')), envio:num(g('envio')), total:num(g('total')), pagadoPor:norm(g('pagadoPor')), pago:norm(g('pagoReal')) }; });
+}
+function fechaDe(rows){
+  const c={};
+  rows.forEach(r=>{ let f=r.fecha; if(!f) return;
+    if(typeof f==='number'){ const d=XLSX.SSF.parse_date_code(f); f=`${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`; }
+    else { const s=String(f).trim(); let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) f=`${m[1]}-${m[2]}-${m[3]}`; else if((m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) f=`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`; else return; }
+    c[f]=(c[f]||0)+1; });
+  return Object.entries(c).sort((a,b)=>b[1]-a[1])[0]?.[0]||today();
+}
+function calcular(rows){
+  const cli={}, mot={};
+  for(const r of rows){
+    if(r.estado!=='entregado' || !r.cliente) continue;
+    const c=cli[r.cliente]||(cli[r.cliente]={cliente_ruta:r.cliente,pedidos:0,efectivo:0,envios:0,tarjeta:0,link:0});
+    const mName=r.mensajero||'Sin asignar';
+    const m=mot[mName]||(mot[mName]={motorista:mName,pedidos:0,efectivo:0,tarjeta:0,link:0});
+    c.pedidos++; m.pedidos++;
+    if(r.pagadoPor!=='destinatario') c.envios+=r.envio;       // envío que paga el cliente (remitente)
+    // Al cliente le corresponde el precio del paquete; si el destinatario pagó el envío, eso es de Dropper.
+    const paraCliente = r.pagadoPor==='destinatario' ? (r.precio||r.total) : r.total;
+    if(r.pago==='efectivo'){ c.efectivo+=paraCliente; m.efectivo+=r.total; }
+    else if(/tarjeta/.test(r.pago)){ c.tarjeta+=paraCliente; m.tarjeta+=r.total; }
+    else if(/link/.test(r.pago)){ c.link+=paraCliente; m.link+=r.total; }
+  }
+  return {clientes:Object.values(cli), motoristas:Object.values(mot)};
+}
+function aplicarCfg(c){
+  const k=cfgDe(c.cliente_ruta);
+  c.cliente=k.alias||c.cliente_ruta; c.descuenta_envios=!!k.descuenta_envios; c.comision_pct=num(k.comision_pct);
+  c.monto=r2(c.efectivo-(c.descuenta_envios?c.envios:0));
+  c.comision=r2(c.monto*c.comision_pct/100);
+  c.deposito=r2(c.monto-c.comision);
+  return c;
+}
+
+/* ---------- render del día ---------- */
+function renderDia(){
+  DIA.clientes.forEach((c,i)=>{aplicarCfg(c); c._i=i;}); const C=DIA.clientes.filter(c=>c.efectivo||c.tarjeta||c.link), SIN=DIA.clientes.filter(c=>!(c.efectivo||c.tarjeta||c.link));
+  const M=DIA.motoristas.sort((a,b)=>b.efectivo-a.efectivo);
+  const sum=(arr,k)=>r2(arr.reduce((s,x)=>s+(+x[k]||0),0));
+  $('#t-cli tbody').innerHTML=C.map(c=>`<tr>
+    <td><b>${esc(c.cliente)}</b>${c.cliente!==c.cliente_ruta?`<span class="who">${esc(c.cliente_ruta)}</span>`:''}</td>
+    <td class="num">${c.pedidos}</td><td class="num">${Q(c.efectivo)}</td><td class="num">${Q(c.envios)}</td>
+    <td><button class="pill ${c.descuenta_envios?'on':''}" data-i="${c._i}" data-act="env">${c.descuenta_envios?'✓ Sí':'No'}</button></td>
+    <td class="num">${Q(c.monto)}</td>
+    <td class="r"><input type="number" class="w-n" step="0.1" min="0" value="${c.comision_pct}" data-i="${c._i}" data-act="pct" style="width:70px"></td>
+    <td class="num">${Q(c.comision)}</td><td class="num strong">${Q(c.deposito)}</td>
+    <td class="num sub">${c.tarjeta?Q(c.tarjeta):'—'}</td><td class="num sub">${c.link?Q(c.link):'—'}</td></tr>`).join('');
+  $('#t-cli tfoot').innerHTML=`<tr><td>Total</td><td class="num">${sum(C,'pedidos')}</td><td class="num">${Q(sum(C,'efectivo'))}</td><td class="num">${Q(sum(C,'envios'))}</td><td></td><td class="num">${Q(sum(C,'monto'))}</td><td></td><td class="num">${Q(sum(C,'comision'))}</td><td class="num">${Q(sum(C,'deposito'))}</td><td class="num">${Q(sum(C,'tarjeta'))}</td><td class="num">${Q(sum(C,'link'))}</td></tr>`;
+  $('#sin-cobro').textContent=SIN.length?'Entregas sin cobro (nada que depositar): '+SIN.map(c=>`${c.cliente} (${c.pedidos})`).join(', '):'';
+  $('#t-mot tbody').innerHTML=M.map(m=>`<tr><td><b>${esc(m.motorista)}</b></td><td class="num">${m.pedidos}</td><td class="num strong">${Q(m.efectivo)}</td><td class="num sub">${m.tarjeta?Q(m.tarjeta):'—'}</td><td class="num sub">${m.link?Q(m.link):'—'}</td></tr>`).join('');
+  $('#t-mot tfoot').innerHTML=`<tr><td>Total</td><td class="num">${sum(M,'pedidos')}</td><td class="num">${Q(sum(M,'efectivo'))}</td><td class="num">${Q(sum(M,'tarjeta'))}</td><td class="num">${Q(sum(M,'link'))}</td></tr>`;
+  $('#s-ef').textContent=Q(sum(C,'efectivo'));
+  $('#s-dep').textContent=Q(sum(C,'deposito'));
+  $('#s-env').textContent=Q(C.filter(c=>c.descuenta_envios).reduce((s,c)=>s+c.envios,0));
+  $('#s-tl').textContent=Q(sum(C,'tarjeta')+sum(C,'link'));
+  $('#dia-out').hidden=false;
+}
+$('#t-cli').addEventListener('click',e=>{
+  const b=e.target.closest('[data-act="env"]'); if(!b) return;
+  const c=DIA.clientes[+b.dataset.i]; const k={...cfgDe(c.cliente_ruta)}; k.descuenta_envios=!k.descuenta_envios; saveCfg(k); renderDia();
+});
+$('#t-cli').addEventListener('change',e=>{
+  const t=e.target.closest('[data-act="pct"]'); if(!t) return;
+  const c=DIA.clientes[+t.dataset.i]; const k={...cfgDe(c.cliente_ruta)}; k.comision_pct=Math.max(0,num(t.value)); saveCfg(k); renderDia();
+});
+
+async function procesarArchivo(f){
+  if(!f) return;
+  status($('#status'),'work','Leyendo '+esc(f.name)+'…');
+  try{
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:false});
+    const rows=leerRuta(wb);
+    await loadCfg();
+    DIA=calcular(rows); DIA.archivo=f.name;
+    DIA.clientes.sort((a,b)=>b.efectivo-a.efectivo||b.pedidos-a.pedidos);
+    if(!DIA.clientes.length) throw new Error('El archivo no tiene pedidos con estado "Entregado".');
+    $('#d-fecha').value=fechaDe(rows.filter(r=>r.estado==='entregado'));
+    renderDia();
+    const ent=rows.filter(r=>r.estado==='entregado').length;
+    status($('#status'),'ok',`${rows.length} pedidos leídos · ${ent} entregados · ${DIA.clientes.length} clientes · ${DIA.motoristas.length} motoristas`);
+  }catch(err){ console.error(err); status($('#status'),'err',esc(err.message||err)); }
+}
+const drop=$('#drop'), file=$('#file');
+drop.addEventListener('click',()=>file.click());
+file.addEventListener('change',()=>{ procesarArchivo(file.files[0]); file.value=''; });
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
+drop.addEventListener('drop',e=>procesarArchivo(e.dataTransfer.files[0]));
+
+$('#btn-save').addEventListener('click',async()=>{
+  if(!DIA) return;
+  if(PREVIEW||!window.sb){ status($('#status'),'err','Iniciá sesión para guardar el cuadre.'); return; }
+  const fecha=$('#d-fecha').value; if(!fecha){ status($('#status'),'err','Elegí la fecha del cuadre.'); return; }
+  const btn=$('#btn-save'); btn.disabled=true; status($('#status'),'work','Guardando…');
+  const base={created_by:USER.id,created_by_email:USER.email,fecha,updated_at:new Date().toISOString()};
+  // Solo se mandan montos: lo ya marcado (depositado, procesado, comentarios) no se toca al volver a subir el día.
+  const cli=DIA.clientes.map(aplicarCfg).filter(c=>c.efectivo||c.tarjeta||c.link).map(c=>({...base,cliente_ruta:c.cliente_ruta,cliente:c.cliente,pedidos:c.pedidos,efectivo:r2(c.efectivo),envios:r2(c.envios),descuenta_envios:c.descuenta_envios,monto:c.monto,comision_pct:c.comision_pct,comision:c.comision,deposito:c.deposito,tarjeta:r2(c.tarjeta),link:r2(c.link)}));
+  const mot=DIA.motoristas.filter(m=>m.efectivo).map(m=>({...base,motorista:m.motorista,pedidos:m.pedidos,efectivo:r2(m.efectivo),tarjeta:r2(m.tarjeta),link:r2(m.link)}));
+  try{
+    let {error}=await window.sb.from('cuadre_clientes').upsert(cli,{onConflict:'fecha,cliente_ruta'}); if(error) throw error;
+    ({error}=await window.sb.from('cuadre_motoristas').upsert(mot,{onConflict:'fecha,motorista'})); if(error) throw error;
+    // recalcular pendiente de motoristas que ya tenían depósito real anotado
+    const {data:ms}=await window.sb.from('cuadre_motoristas').select('id,efectivo,deposito_real').eq('fecha',fecha).not('deposito_real','is',null);
+    for(const m of ms||[]) await window.sb.from('cuadre_motoristas').update({pendiente:r2(m.efectivo-m.deposito_real)}).eq('id',m.id);
+    const {data:ms2}=await window.sb.from('cuadre_motoristas').select('id,efectivo').eq('fecha',fecha).is('deposito_real',null);
+    for(const m of ms2||[]) await window.sb.from('cuadre_motoristas').update({pendiente:m.efectivo}).eq('id',m.id);
+    status($('#status'),'ok',`Cuadre del ${fmtD(fecha)} guardado: ${cli.length} clientes y ${mot.length} motoristas.`);
+  }catch(e){ console.error(e); status($('#status'),'err',dbErr(e)); }
+  btn.disabled=false;
+});
+
+/* ---------- pendientes y registros ---------- */
+async function loadRegistros(){
+  const st=$('#r-status');
+  if(PREVIEW||!window.sb){ status(st,'err','Iniciá sesión para ver los registros.'); return; }
+  status(st,'work','Cargando…');
+  const d=$('#r-desde').value, h=$('#r-hasta').value, pend=$('#r-pend').checked;
+  let qc=window.sb.from('cuadre_clientes').select('*').order('fecha',{ascending:false}).order('cliente');
+  let qm=window.sb.from('cuadre_motoristas').select('*').order('fecha',{ascending:false}).order('motorista');
+  if(d){ qc=qc.gte('fecha',d); qm=qm.gte('fecha',d); }
+  if(h){ qc=qc.lte('fecha',h); qm=qm.lte('fecha',h); }
+  if(pend){ qc=qc.or('depositado.eq.false,procesado.eq.false'); qm=qm.or('depositado.eq.false,pendiente.neq.0'); }
+  const [rc,rm]=await Promise.all([qc.limit(1000),qm.limit(1000)]);
+  if(rc.error||rm.error){ status(st,'err',dbErr(rc.error||rm.error)); return; }
+  st.classList.remove('show');
+  const C=rc.data||[], M=rm.data||[];
+  const stamp=(by,at)=>by?`<span class="who">${esc(by)}${at?' · '+new Date(at).toLocaleDateString('es-GT',{day:'2-digit',month:'2-digit'}):''}</span>`:'';
+  $('#r-cli tbody').innerHTML=C.length?C.map(c=>`<tr class="${(!c.depositado||!c.procesado)?'pend':''}" data-id="${c.id}">
+    <td>${fmtD(c.fecha)}</td><td><b>${esc(c.cliente)}</b></td><td class="num">${Q(c.monto)}</td><td class="num">${Q(c.comision)}</td><td class="num strong">${Q(c.deposito)}</td>
+    <td><button class="pill ${c.depositado?'on':''}" data-act="dep">${c.depositado?'✓ Depositado':'Marcar'}</button>${stamp(c.depositado_por,c.depositado_at)}</td>
+    <td><button class="pill ${c.procesado?'on':''}" data-act="proc">${c.procesado?'✓ Procesado':'Marcar'}</button>${stamp(c.procesado_por,c.procesado_at)}</td>
+    <td><input type="text" data-act="com" value="${esc(c.comentario||'')}" placeholder="—"></td></tr>`).join('')
+    :'<tr><td colspan="8" class="sub">Nada pendiente 🎉</td></tr>';
+  $('#r-mot tbody').innerHTML=M.length?M.map(m=>`<tr class="${(!m.depositado||+m.pendiente)?'pend':''}" data-id="${m.id}" data-ef="${m.efectivo}">
+    <td>${fmtD(m.fecha)}</td><td><b>${esc(m.motorista)}</b></td><td class="num">${Q(m.efectivo)}</td>
+    <td class="r"><input type="number" class="w-n" step="0.01" data-act="real" value="${m.deposito_real??''}" placeholder="${(+m.efectivo).toFixed(2)}"></td>
+    <td class="num ${+m.pendiente>0?'neg':''}">${Q(m.pendiente)}</td>
+    <td><button class="pill ${m.depositado?'on':''}" data-act="cuad">${m.depositado?'✓ Cuadrado':'Marcar'}</button>${stamp(m.cuadrado_por,m.cuadrado_at)}</td>
+    <td><input type="text" data-act="com" value="${esc(m.comentario||'')}" placeholder="—"></td></tr>`).join('')
+    :'<tr><td colspan="7" class="sub">Nada pendiente 🎉</td></tr>';
+  $('#p-dep').textContent=Q(C.filter(c=>!c.depositado).reduce((s,c)=>s+(+c.deposito),0));
+  $('#p-proc').textContent=C.filter(c=>!c.procesado).length;
+  $('#p-mot').textContent=Q(M.reduce((s,m)=>s+(+m.pendiente||0),0));
+}
+$('#r-load').addEventListener('click',loadRegistros);
+$('#r-pend').addEventListener('change',loadRegistros);
+async function upd(tabla,id,patch){
+  const {error}=await window.sb.from(tabla).update({...patch,updated_at:new Date().toISOString()}).eq('id',id);
+  if(error){ status($('#r-status'),'err',dbErr(error)); return false; } return true;
+}
+$('#r-cli').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-act]'); if(!b) return; const id=b.closest('tr').dataset.id; b.disabled=true;
+  const on=!b.classList.contains('on'), now=new Date().toISOString();
+  const p=b.dataset.act==='dep'?{depositado:on,depositado_por:on?who():null,depositado_at:on?now:null}:{procesado:on,procesado_por:on?who():null,procesado_at:on?now:null};
+  if(await upd('cuadre_clientes',id,p)) loadRegistros(); else b.disabled=false;
+});
+$('#r-cli').addEventListener('change',async e=>{ const t=e.target.closest('[data-act="com"]'); if(t) upd('cuadre_clientes',t.closest('tr').dataset.id,{comentario:t.value.trim()||null}); });
+$('#r-mot').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-act="cuad"]'); if(!b) return; const tr=b.closest('tr'); b.disabled=true;
+  const on=!b.classList.contains('on'); const p={depositado:on,cuadrado_por:on?who():null,cuadrado_at:on?new Date().toISOString():null};
+  // al marcar cuadrado sin depósito real anotado, se asume que entregó todo
+  const inp=tr.querySelector('[data-act="real"]'); if(on && inp.value===''){ p.deposito_real=+tr.dataset.ef; p.pendiente=0; }
+  if(await upd('cuadre_motoristas',tr.dataset.id,p)) loadRegistros(); else b.disabled=false;
+});
+$('#r-mot').addEventListener('change',async e=>{
+  const t=e.target.closest('[data-act]'); if(!t) return; const tr=t.closest('tr');
+  if(t.dataset.act==='com'){ upd('cuadre_motoristas',tr.dataset.id,{comentario:t.value.trim()||null}); return; }
+  const real=t.value===''?null:r2(num(t.value));
+  if(await upd('cuadre_motoristas',tr.dataset.id,{deposito_real:real,pendiente:real==null?+tr.dataset.ef:r2(+tr.dataset.ef-real)})) loadRegistros();
+});
+
+/* ---------- configuración de clientes (pestaña) ---------- */
+async function renderCfg(){
+  await loadCfg();
+  const list=Object.values(CFG).sort((a,b)=>a.nombre.localeCompare(b.nombre));
+  $('#t-cfg tbody').innerHTML=list.map(c=>`<tr data-n="${esc(c.nombre)}"><td><b>${esc(c.nombre)}</b></td>
+    <td><input type="text" data-f="alias" value="${esc(c.alias||'')}"></td>
+    <td><button class="pill ${c.descuenta_envios?'on':''}" data-f="env">${c.descuenta_envios?'✓ Sí':'No'}</button></td>
+    <td class="r"><input type="number" class="w-n" step="0.1" min="0" data-f="pct" value="${num(c.comision_pct)}" style="width:80px"></td>
+    <td class="r"><button class="pill" data-f="del">Quitar</button></td></tr>`).join('')||'<tr><td colspan="5" class="sub">Sin clientes configurados todavía.</td></tr>';
+}
+$('#t-cfg').addEventListener('change',async e=>{
+  const t=e.target.closest('[data-f]'); if(!t) return; const c={...CFG[t.closest('tr').dataset.n]};
+  if(t.dataset.f==='alias') c.alias=t.value.trim()||c.nombre; if(t.dataset.f==='pct') c.comision_pct=Math.max(0,num(t.value));
+  await saveCfg(c); status($('#c-status'),'ok','Guardado.');
+});
+$('#t-cfg').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-f]'); if(!b) return; const n=b.closest('tr').dataset.n;
+  if(b.dataset.f==='env'){ const c={...CFG[n],descuenta_envios:!CFG[n].descuenta_envios}; await saveCfg(c); renderCfg(); }
+  if(b.dataset.f==='del' && confirm('¿Quitar la configuración de '+n+'?')){
+    const {error}=await window.sb.from('cuadre_clientes_cfg').delete().eq('nombre',n);
+    if(error) status($('#c-status'),'err',dbErr(error)); else { delete CFG[n]; renderCfg(); }
+  }
+});
+$('#c-add').addEventListener('click',async()=>{
+  if(PREVIEW||!window.sb){ status($('#c-status'),'err','Iniciá sesión para configurar clientes.'); return; }
+  const n=(prompt('Nombre del cliente tal como aparece en el Excel de ruta:')||'').trim(); if(!n) return;
+  const a=(prompt('Nombre corto para los cuadres:',n)||'').trim()||n;
+  await saveCfg({nombre:n,alias:a,descuenta_envios:false,comision_pct:0}); renderCfg();
+});
+
+/* ---------- pestañas e inicio ---------- */
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('active',x===b));
+  const tab=b.dataset.tab; ['dia','registros','clientes'].forEach(t=>$('#v-'+t).hidden=(t!==tab));
+  if(tab==='registros') loadRegistros();
+  if(tab==='clientes') renderCfg();
+}));
+$('#logout').addEventListener('click',e=>{ e.preventDefault(); window.dropperAuth.signOut(); });
+(async function init(){
+  const guard=await window.dropperAuth.requireSession();
+  if(guard===null) return;
+  if(guard.previewMode){ PREVIEW=true; $('#notice').classList.add('show'); return; }
+  PREVIEW=false; USER=guard.user; window.dropperNav.setUser(guard.user.email||'');
+})();
+</script>
+</body>
+</html>
