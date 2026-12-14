@@ -129,6 +129,14 @@
   [hidden]{display:none!important}
   .frm input,.frm select{width:100%;min-width:0;box-sizing:border-box}
   .frm label{min-width:0}
+  .t tr.hrow{cursor:pointer}
+  .t tr.hrow:hover td{background:#f6faf6}
+  .t tr.hrow.sel td{background:var(--lime-soft)}
+  .hdet{margin-top:22px}
+  .hdet .dh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+  .hdet .dh h3{font-family:'Sora',sans-serif;font-size:1.15rem;margin:0}
+  .hdet h4{font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px;display:flex;align-items:center;gap:10px}
+  .hdet h4 .sp,.hdet .dh .sp{flex:1}
 </style>
 </head>
 <body>
@@ -272,6 +280,14 @@
         <thead><tr><th>Fecha</th><th class="r">Efectivo cobrado</th><th class="r">Motoristas</th><th class="r">Faltantes</th><th class="r">Descuentos</th><th class="r">Tomado por Dropper</th><th class="r">A transferir</th><th class="r">Transferido</th><th>Procesado</th><th>Estado</th></tr></thead>
         <tbody></tbody><tfoot></tfoot>
       </table>
+    </div>
+    <p class="help" style="margin-top:8px">Tocá un día para abrir su cuadre y editarlo.</p>
+    <div class="hdet" id="h-det" hidden>
+      <div class="dh"><h3 id="hd-t"></h3><span class="badge" id="hd-st"></span><span class="sp"></span><button class="btn btn-ghost bsm" id="hd-x">Cerrar día</button></div>
+      <h4>Motoristas</h4>
+      <div class="tw panel" style="padding:0"><table class="t" id="t-hmot"><thead><tr><th>Motorista</th><th class="r">Envíos</th><th class="r">Efectivo a entregar</th><th class="r">Tomado por Dropper</th><th class="r">Entregó</th><th class="r">Faltante</th><th class="r">Descuento</th><th>Estado</th><th></th></tr></thead><tbody></tbody></table></div>
+      <h4>Clientes<span class="sp"></span><button class="btn btn-primary bsm" id="hd-trans" hidden></button></h4>
+      <div class="tw panel" style="padding:0"><table class="t" id="t-hcli"><thead><tr><th style="width:34px"></th><th>Cliente</th><th class="r">Efectivo</th><th class="r">Envíos desc.</th><th class="r">Comisión</th><th class="r">A transferir</th><th>Transferencia</th><th>Procesado</th><th>Comentario</th></tr></thead><tbody></tbody></table></div>
     </div>
   </section>
 
@@ -529,9 +545,8 @@ function estadoMot(m){
   if(m.depositado) return +m.pendiente>0?`<span class="badge bad">Cuadrado con faltante</span>`:`<span class="badge ok">✓ Cuadrado</span>`;
   return m.deposito_real!=null?`<span class="badge pend">En proceso</span>`:`<span class="badge pend">Por cuadrar</span>`;
 }
-function renderMot(){
-  const q=norm($('#m-q').value); const L=MOT.filter(m=>!q||norm(m.motorista).includes(q));
-  const rows=agrupar(L).map(([f,ms])=>`<tr class="day"><td colspan="9">${fmtDia(f)}</td></tr>`+ms.sort((a,b)=>a.motorista.localeCompare(b.motorista)).map(m=>{
+function filasMot(L,grupos=true){
+  return agrupar(L).map(([f,ms])=>(grupos?`<tr class="day"><td colspan="9">${fmtDia(f)}</td></tr>`:'')+ms.sort((a,b)=>a.motorista.localeCompare(b.motorista)).map(m=>{
     const ent=m.deposito_real!=null?`${Q(m.deposito_real)}<span class="sm">${[+m.entrega_efectivo?'Efectivo '+Q(m.entrega_efectivo):'', +m.entrega_deposito?'Depósito '+Q(m.entrega_deposito)+(m.boleta?' #'+esc(m.boleta):''):''].filter(Boolean).join(' · ')}</span>`:'<span class="mut">—</span>';
     const falt=m.deposito_real!=null&&+m.pendiente>0;
     return `<tr data-id="${m.id}"><td class="b">${esc(m.motorista)}${m.depositado?`<span class="sm">Cuadró ${esc(m.cuadrado_por||'')} · ${fmtWhen(m.cuadrado_at)}</span>`:''}</td>
@@ -539,8 +554,11 @@ function renderMot(){
       <td class="num">${+m.gasto_dropper?Q(m.gasto_dropper)+`<span class="sm">${esc(m.gasto_motivo||'')}</span>`:'<span class="mut">—</span>'}</td>
       <td class="num">${ent}</td><td class="num ${falt?'red':''}">${falt?Q(m.pendiente):(m.deposito_real!=null&&+m.pendiente<0?`<span class="sm">Sobró ${Q(-m.pendiente)}</span>`:'<span class="mut">—</span>')}</td>
       <td class="num ${+m.descuento?'red':''}">${+m.descuento?Q(m.descuento)+`<span class="sm">×${m.multiplicador||2}</span>`:'<span class="mut">—</span>'}</td>
-      <td>${estadoMot(m)}</td><td class="r"><button class="btn-row ${m.depositado?'ghost':''}" data-open="${m.id}">${m.depositado?'Ver':'Cuadrar'}</button></td></tr>`; }).join('')).join('');
-  $('#t-mot tbody').innerHTML=rows||`<tr><td colspan="9" class="empty">${MVER==='pend'?'No hay motoristas por cuadrar 🎉':'Sin registros en estas fechas.'}</td></tr>`;
+      <td>${estadoMot(m)}</td><td class="r"><button class="btn-row ${m.depositado?'ghost':''}" data-open="${m.id}">${m.depositado?'Editar':'Cuadrar'}</button></td></tr>`; }).join('')).join('');
+}
+function renderMot(){
+  const q=norm($('#m-q').value); const L=MOT.filter(m=>!q||norm(m.motorista).includes(q));
+  $('#t-mot tbody').innerHTML=filasMot(L)||`<tr><td colspan="9" class="empty">${MVER==='pend'?'No hay motoristas por cuadrar 🎉':'Sin registros en estas fechas.'}</td></tr>`;
   const pend=L.filter(m=>!m.depositado);
   $('#mk-n').textContent=pend.length;
   $('#mk-rec').textContent=Q(pend.reduce((s,m)=>s+(m.deposito_real==null?+m.efectivo-(+m.gasto_dropper||0):Math.max(0,+m.pendiente)),0));
@@ -548,7 +566,12 @@ function renderMot(){
   $('#mk-desc').textContent=Q(L.reduce((s,m)=>s+(+m.descuento||0),0));
   $('#mk-gas').textContent=Q(L.reduce((s,m)=>s+(+m.gasto_dropper||0),0));
 }
-$('#t-mot').addEventListener('click',e=>{ const b=e.target.closest('[data-open]'); if(b) abrirMot(MOT.find(m=>m.id===b.dataset.open)); });
+const enHist=()=>!$('#v-hist').hidden;
+const findMot=id=>MOT.find(m=>m.id===id)||HIST.M.find(m=>m.id===id);
+const findCli=id=>CLI.find(c=>c.id===id)||HIST.C.find(c=>c.id===id);
+const stCli=()=>enHist()?$('#h-status'):$('#cl-status');
+function refrescar(){ contar(); if(enHist()) loadHist(); else if(!$('#v-mot').hidden) loadMot(); else if(!$('#v-cli').hidden) loadCli(); }
+['#t-mot','#t-hmot'].forEach(t=>$(t).addEventListener('click',e=>{ const b=e.target.closest('[data-open]'); if(b) abrirMot(findMot(b.dataset.open)); }));
 $('#m-ver').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; MVER=b.dataset.v; $$('#m-ver button').forEach(x=>x.classList.toggle('on',x===b)); loadMot(); });
 ['#m-desde','#m-hasta'].forEach(s=>$(s).addEventListener('change',loadMot));
 $('#m-q').addEventListener('input',renderMot);
@@ -588,7 +611,7 @@ async function guardarMot(marcar){
   const p={...v,gasto_motivo:$('#mm-mot').value||null,boleta:$('#mm-bol').value.trim()||null,comentario:$('#mm-com').value.trim()||null};
   if(marcar===true && !MCUR.depositado) Object.assign(p,{depositado:true,cuadrado_por:who(),cuadrado_at:new Date().toISOString()});
   if(marcar===false) Object.assign(p,{depositado:false,cuadrado_por:null,cuadrado_at:null});
-  if(await upd('cuadre_motoristas',MCUR.id,p,$('#m-status'))){ Object.assign(MCUR,p); cerrar(); renderMot(); loadMot(); contar(); }
+  if(await upd('cuadre_motoristas',MCUR.id,p,enHist()?$('#h-status'):$('#m-status'))){ Object.assign(MCUR,p); cerrar(); refrescar(); }
 }
 $('#mm-ok').addEventListener('click',()=>guardarMot(true));
 $('#mm-save').addEventListener('click',()=>guardarMot(null));
@@ -606,18 +629,20 @@ async function loadCli(){
   if(error){ status(st,'err',dbErr(error)); return; }
   st.classList.remove('show'); CLI=data||[]; SEL=new Set([...SEL].filter(id=>CLI.some(c=>c.id===id&&!c.depositado))); renderCli();
 }
-function renderCli(){
-  const q=norm($('#c-q').value); const L=CLI.filter(c=>!q||norm(c.cliente+' '+c.cliente_ruta).includes(q));
-  $('#t-cli tbody').innerHTML=agrupar(L).map(([f,cs])=>`<tr class="day"><td colspan="9">${fmtDia(f)}</td></tr>`+cs.sort((a,b)=>a.cliente.localeCompare(b.cliente)).map(c=>`<tr data-id="${c.id}">
+function filasCli(L,grupos=true){
+  return agrupar(L).map(([f,cs])=>(grupos?`<tr class="day"><td colspan="9">${fmtDia(f)}</td></tr>`:'')+cs.sort((a,b)=>a.cliente.localeCompare(b.cliente)).map(c=>`<tr data-id="${c.id}">
       <td><input type="checkbox" data-sel ${SEL.has(c.id)?'checked':''} ${c.depositado?'disabled':''}></td>
       <td class="b">${esc(c.cliente)}</td><td class="num">${Q(c.efectivo)}</td>
       <td class="num">${c.descuenta_envios&&+c.envios?'− '+Q(c.envios):'<span class="mut">—</span>'}</td>
       <td class="num">${+c.comision?'− '+Q(c.comision):'<span class="mut">—</span>'}</td>
       <td class="num grn">${Q(c.deposito)}</td>
-      <td>${c.depositado?`<span class="badge ok">✓ ${c.transferencia?'No. '+esc(c.transferencia):'Transferido'}</span><span class="sm">${esc(c.depositado_por||'')} · ${fmtWhen(c.depositado_at)} · <button class="link" data-undo>deshacer</button></span>`:'<span class="badge pend">Pendiente</span>'}</td>
+      <td>${c.depositado?`<span class="badge ok">✓ ${c.transferencia?'No. '+esc(c.transferencia):'Transferido'}</span><span class="sm">${esc(c.depositado_por||'')} · ${fmtWhen(c.depositado_at)} · <button class="link" data-edit>editar</button> · <button class="link" data-undo>deshacer</button></span>`:'<span class="badge pend">Pendiente</span>'}</td>
       <td><button class="tgl ${c.procesado?'on':''}" data-proc ${c.depositado?'':'disabled title="Primero transferí"'}>${c.procesado?'✓ Procesado':'Marcar'}</button>${c.procesado?`<span class="sm">${esc(c.procesado_por||'')} · ${fmtWhen(c.procesado_at)}</span>`:''}</td>
-      <td><input type="text" data-com value="${esc(c.comentario||'')}" placeholder="—"></td></tr>`).join('')).join('')
-    ||`<tr><td colspan="9" class="empty">${CVER==='pend'?'No hay transferencias pendientes 🎉':'Sin registros en estas fechas.'}</td></tr>`;
+      <td><input type="text" data-com value="${esc(c.comentario||'')}" placeholder="—"></td></tr>`).join('')).join('');
+}
+function renderCli(){
+  const q=norm($('#c-q').value); const L=CLI.filter(c=>!q||norm(c.cliente+' '+c.cliente_ruta).includes(q));
+  $('#t-cli tbody').innerHTML=filasCli(L)||`<tr><td colspan="9" class="empty">${CVER==='pend'?'No hay transferencias pendientes 🎉':'Sin registros en estas fechas.'}</td></tr>`;
   const pend=L.filter(c=>!c.depositado);
   $('#ck-pend').textContent=Q(pend.reduce((s,c)=>s+(+c.deposito),0)); $('#ck-n').textContent=pend.length;
   $('#ck-proc').textContent=L.filter(c=>c.depositado&&!c.procesado).length;
@@ -625,54 +650,66 @@ function renderCli(){
   renderSel();
 }
 function renderSel(){
-  const S=CLI.filter(c=>SEL.has(c.id));
-  $('#sel-n').textContent=S.length; $('#sel-q').textContent=Q(S.reduce((s,c)=>s+(+c.deposito),0));
-  $('#selbar').classList.toggle('show',S.length>0);
+  const S=[...SEL].map(findCli).filter(Boolean), tot=Q(S.reduce((s,c)=>s+(+c.deposito),0));
+  $('#sel-n').textContent=S.length; $('#sel-q').textContent=tot;
+  $('#selbar').classList.toggle('show',S.length>0 && !$('#v-cli').hidden);
+  const hb=$('#hd-trans'); hb.hidden=!(S.length && enHist()); hb.textContent=`Marcar transferido (${S.length} · ${tot})`;
 }
-$('#t-cli').addEventListener('change',async e=>{
-  const tr=e.target.closest('tr[data-id]'); if(!tr) return; const id=tr.dataset.id;
-  if(e.target.matches('[data-sel]')){ e.target.checked?SEL.add(id):SEL.delete(id); renderSel(); $('#c-all').checked=false; return; }
-  if(e.target.matches('[data-com]')){ const v=e.target.value.trim()||null; if(await upd('cuadre_clientes',id,{comentario:v},$('#cl-status'))) CLI.find(c=>c.id===id).comentario=v; }
-});
-$('#t-cli').addEventListener('click',async e=>{
-  const tr=e.target.closest('tr[data-id]'); if(!tr) return; const c=CLI.find(x=>x.id===tr.dataset.id);
-  if(e.target.closest('[data-proc]')){
-    const on=!c.procesado, p={procesado:on,procesado_por:on?who():null,procesado_at:on?new Date().toISOString():null};
-    if(await upd('cuadre_clientes',c.id,p,$('#cl-status'))){ Object.assign(c,p); renderCli(); contar(); }
-  }
-  if(e.target.closest('[data-undo]') && confirm(`¿Deshacer la transferencia de ${c.cliente} del ${fmtD(c.fecha)}?`)){
-    const p={depositado:false,depositado_por:null,depositado_at:null,transferencia:null,procesado:false,procesado_por:null,procesado_at:null};
-    if(await upd('cuadre_clientes',c.id,p,$('#cl-status'))){ Object.assign(c,p); renderCli(); contar(); }
-  }
+['#t-cli','#t-hcli'].forEach(t=>{
+  $(t).addEventListener('change',async e=>{
+    const tr=e.target.closest('tr[data-id]'); if(!tr) return; const id=tr.dataset.id;
+    if(e.target.matches('[data-sel]')){ e.target.checked?SEL.add(id):SEL.delete(id); renderSel(); $('#c-all').checked=false; return; }
+    if(e.target.matches('[data-com]')){ const v=e.target.value.trim()||null; if(await upd('cuadre_clientes',id,{comentario:v},stCli())) findCli(id).comentario=v; }
+  });
+  $(t).addEventListener('click',async e=>{
+    const tr=e.target.closest('tr[data-id]'); if(!tr) return; const c=findCli(tr.dataset.id);
+    if(e.target.closest('[data-proc]')){
+      const on=!c.procesado, p={procesado:on,procesado_por:on?who():null,procesado_at:on?new Date().toISOString():null};
+      if(await upd('cuadre_clientes',c.id,p,stCli())){ Object.assign(c,p); refrescar(); }
+    }
+    if(e.target.closest('[data-edit]')) abrirTransfer([c.id],c.transferencia||'');
+    if(e.target.closest('[data-undo]') && confirm(`¿Deshacer la transferencia de ${c.cliente} del ${fmtD(c.fecha)}?`)){
+      const p={depositado:false,depositado_por:null,depositado_at:null,transferencia:null,procesado:false,procesado_por:null,procesado_at:null};
+      if(await upd('cuadre_clientes',c.id,p,stCli())){ Object.assign(c,p); refrescar(); }
+    }
+  });
 });
 $('#c-all').addEventListener('change',e=>{
   const q=norm($('#c-q').value); const pend=CLI.filter(c=>!c.depositado&&(!q||norm(c.cliente+' '+c.cliente_ruta).includes(q)));
   pend.forEach(c=>e.target.checked?SEL.add(c.id):SEL.delete(c.id)); renderCli();
 });
 $('#sel-x').addEventListener('click',()=>{ SEL.clear(); renderCli(); });
-$('#sel-go').addEventListener('click',async()=>{
-  const S=CLI.filter(c=>SEL.has(c.id)); if(!S.length) return;
+let TIDS=[];
+async function abrirTransfer(ids,noActual){
+  const S=ids.map(findCli).filter(Boolean); if(!S.length) return; TIDS=S.map(c=>c.id);
+  const editar=noActual!=null;
   const fechas=[...new Set(S.map(c=>c.fecha))]; let sinCuadrar=0;
-  for(const f of fechas){ const {data}=await window.sb.from('cuadre_motoristas').select('id,efectivo').eq('fecha',f).eq('depositado',false); sinCuadrar+=(data||[]).filter(m=>+m.efectivo>0).length; }
+  if(!editar) for(const f of fechas){ const {data}=await window.sb.from('cuadre_motoristas').select('id,efectivo').eq('fecha',f).eq('depositado',false); sinCuadrar+=(data||[]).filter(m=>+m.efectivo>0).length; }
   const porCli={}; S.forEach(c=>porCli[c.cliente]=(porCli[c.cliente]||0)+(+c.deposito));
+  $('#mt .mh h3').textContent=editar?'Editar transferencia':'Marcar transferido';
   $('#mt-res').innerHTML=Object.entries(porCli).map(([k,v])=>`<div class="line"><span>${esc(k)}</span><b>${Q(v)}</b></div>`).join('')
     +`<div class="line big"><span>${S.length} fila(s) · ${fechas.map(fmtD).join(', ')}</span><b>${Q(S.reduce((s,c)=>s+(+c.deposito),0))}</b></div>`
     +(sinCuadrar?`<div class="status show err" style="margin:10px 0 0">Hay ${sinCuadrar} motorista(s) sin cuadrar en esas fechas.</div>`:'');
-  $('#mt-no').value=''; $('#mt').classList.add('show'); setTimeout(()=>$('#mt-no').focus(),50);
-});
+  $('#mt-no').value=noActual||''; $('#mt').classList.add('show'); setTimeout(()=>$('#mt-no').focus(),50);
+}
+$('#sel-go').addEventListener('click',()=>abrirTransfer([...SEL]));
+$('#hd-trans').addEventListener('click',()=>abrirTransfer([...SEL]));
 $('#mt-ok').addEventListener('click',async()=>{
-  const no=$('#mt-no').value.trim(); if(!no && !confirm('¿Marcar como transferido sin número de transferencia?')) return;
+  const no=$('#mt-no').value.trim(); if(!no && !confirm('¿Guardar sin número de transferencia?')) return;
   const btn=$('#mt-ok'); btn.disabled=true;
-  const p={depositado:true,depositado_por:who(),depositado_at:new Date().toISOString(),transferencia:no||null};
-  for(const id of [...SEL]){ if(await upd('cuadre_clientes',id,p,$('#cl-status'))){ Object.assign(CLI.find(c=>c.id===id)||{},p); SEL.delete(id); } }
-  btn.disabled=false; cerrar(); renderCli(); loadCli(); contar();
+  for(const id of TIDS){
+    const c=findCli(id); if(!c) continue;
+    const p=c.depositado?{transferencia:no||null}:{depositado:true,depositado_por:who(),depositado_at:new Date().toISOString(),transferencia:no||null};
+    if(await upd('cuadre_clientes',id,p,stCli())){ Object.assign(c,p); SEL.delete(id); }
+  }
+  btn.disabled=false; cerrar(); refrescar();
 });
 $('#c-ver').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; CVER=b.dataset.v; $$('#c-ver button').forEach(x=>x.classList.toggle('on',x===b)); loadCli(); });
 ['#c-desde','#c-hasta'].forEach(s=>$(s).addEventListener('change',loadCli));
 $('#c-q').addEventListener('input',renderCli);
 
 /* ================= historial ================= */
-let HIST={C:[],M:[]};
+let HIST={C:[],M:[]}, HDAY=null;
 async function loadHist(){
   const st=$('#h-status'); if(needLogin(st)) return;
   if(!$('#h-desde').value) $('#h-desde').value=haceDias(30);
@@ -688,12 +725,31 @@ async function loadHist(){
   HIST.M.forEach(m=>{ const x=D(m.fecha); x.ef+=+m.efectivo; x.mt++; if(m.depositado) x.mc++; else x.pend++; x.falt+=m.deposito_real!=null?Math.max(0,+m.pendiente):0; x.desc+=+m.descuento||0; x.gas+=+m.gasto_dropper||0; });
   HIST.C.forEach(c=>{ const x=D(c.fecha); x.dep+=+c.deposito; if(c.depositado) x.tr+=+c.deposito; x.cn++; if(c.procesado) x.cp++; if(!c.depositado||!c.procesado) x.pend++; });
   const L=Object.values(dias).sort((a,b)=>b.f.localeCompare(a.f)); const S=k=>L.reduce((s,x)=>s+x[k],0);
-  $('#t-hist tbody').innerHTML=L.map(x=>`<tr><td class="b">${fmtDia(x.f)}</td><td class="num">${Q(x.ef)}</td><td class="num">${x.mc}/${x.mt} cuadrados</td>
+  $('#t-hist tbody').innerHTML=L.map(x=>`<tr class="hrow ${x.f===HDAY?'sel':''}" data-f="${x.f}"><td class="b">${fmtDia(x.f)}</td><td class="num">${Q(x.ef)}</td><td class="num">${x.mc}/${x.mt} cuadrados</td>
     <td class="num ${x.falt?'red':''}">${x.falt?Q(x.falt):'—'}</td><td class="num ${x.desc?'red':''}">${x.desc?Q(x.desc):'—'}</td><td class="num">${x.gas?Q(x.gas):'—'}</td>
     <td class="num">${Q(x.dep)}</td><td class="num grn">${Q(x.tr)}</td><td>${x.cp}/${x.cn}</td><td>${x.pend?`<span class="badge pend">${x.pend} pendiente${x.pend>1?'s':''}</span>`:'<span class="badge ok">✓ Completo</span>'}</td></tr>`).join('')
     ||'<tr><td colspan="10" class="empty">No hay rutas guardadas en estas fechas.</td></tr>';
   $('#t-hist tfoot').innerHTML=L.length?`<tr><td>Total</td><td class="num">${Q(S('ef'))}</td><td></td><td class="num">${Q(S('falt'))}</td><td class="num">${Q(S('desc'))}</td><td class="num">${Q(S('gas'))}</td><td class="num">${Q(S('dep'))}</td><td class="num">${Q(S('tr'))}</td><td></td><td></td></tr>`:'';
+  renderHistDia();
 }
+function renderHistDia(){
+  const det=$('#h-det');
+  if(!HDAY){ det.hidden=true; return; }
+  const M=HIST.M.filter(m=>m.fecha===HDAY), C=HIST.C.filter(c=>c.fecha===HDAY);
+  if(!M.length&&!C.length){ HDAY=null; det.hidden=true; return; }
+  $('#hd-t').textContent=fmtDia(HDAY);
+  const pend=M.filter(m=>!m.depositado).length+C.filter(c=>!c.depositado||!c.procesado).length;
+  const st=$('#hd-st'); st.className='badge '+(pend?'pend':'ok'); st.textContent=pend?`${pend} pendiente${pend>1?'s':''}`:'✓ Completo';
+  $('#t-hmot tbody').innerHTML=filasMot(M,false)||'<tr><td colspan="9" class="empty">Sin motoristas.</td></tr>';
+  $('#t-hcli tbody').innerHTML=filasCli(C,false)||'<tr><td colspan="9" class="empty">Sin clientes con efectivo.</td></tr>';
+  det.hidden=false; renderSel();
+}
+$('#t-hist').addEventListener('click',e=>{
+  const tr=e.target.closest('tr.hrow'); if(!tr) return;
+  HDAY=tr.dataset.f; $$('#t-hist tr.hrow').forEach(x=>x.classList.toggle('sel',x===tr)); renderHistDia();
+  $('#h-det').scrollIntoView({behavior:'smooth',block:'start'});
+});
+$('#hd-x').addEventListener('click',()=>{ HDAY=null; $$('#t-hist tr.hrow').forEach(x=>x.classList.remove('sel')); renderHistDia(); });
 $('#h-load').addEventListener('click',loadHist);
 $('#h-xlsx').addEventListener('click',()=>{
   if(!HIST.C.length&&!HIST.M.length){ status($('#h-status'),'err','No hay registros para descargar.'); return; }
@@ -711,7 +767,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape') cerrar(); });
 function irA(tab){
   $$('.tabs button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));
   ['ruta','mot','cli','hist','cfg'].forEach(t=>$('#v-'+t).hidden=(t!==tab));
-  if(tab==='mot') loadMot(); if(tab==='cli') loadCli(); if(tab==='hist') loadHist(); if(tab==='cfg') renderCfg();
+  renderSel(); if(tab==='mot') loadMot(); if(tab==='cli') loadCli(); if(tab==='hist') loadHist(); if(tab==='cfg') renderCfg();
 }
 $$('.tabs button').forEach(b=>b.addEventListener('click',()=>irA(b.dataset.tab)));
 async function contar(){
