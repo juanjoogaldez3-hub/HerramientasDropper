@@ -48,7 +48,11 @@
   .sec-h .sp{flex:1}
   .sec-h .muted{color:var(--muted);font-size:.84rem}
   .tw{overflow-x:auto}
+  .wrap{max-width:1480px}
   table.tbl{width:100%;border-collapse:collapse;font-size:.85rem;min-width:760px}
+  #r-mot th,#r-mot td{padding:8px 6px}
+  #r-mot th{white-space:normal;line-height:1.25}
+  #r-mot input[data-act="com"]{min-width:120px}
   .tbl th{text-align:left;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
     font-weight:700;padding:10px 8px;background:var(--grey);border-bottom:1px solid var(--line);white-space:nowrap}
   .tbl th.r,.tbl td.r{text-align:right}
@@ -58,7 +62,7 @@
   .tbl .strong{font-weight:800;color:var(--green-dk)}
   .tbl .sub{color:var(--muted);font-size:.74rem}
   .tbl input[type=text],.tbl input[type=number]{font-family:inherit;font-size:.85rem;border:1px solid #cdd8cf;border-radius:9px;padding:6px 8px;background:#fcfdfc;width:100%}
-  .tbl input.w-n{width:96px;text-align:right}
+  .tbl input.w-n{width:88px;text-align:right}
   .tbl input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(31,122,61,.12)}
   .tbl tr.pend td{background:#fffcf2}
   .pill{display:inline-flex;align-items:center;gap:5px;font-size:.74rem;font-weight:700;border-radius:20px;padding:4px 10px;
@@ -392,7 +396,7 @@ async function loadRegistros(){
   $('#r-mot tbody').innerHTML=M.length?M.map(m=>{ const debe=r2(+m.efectivo-(+m.gasto_dropper||0)); return `<tr class="${(!m.depositado||+m.pendiente>0)?'pend':''}" data-id="${m.id}" data-ef="${m.efectivo}">
     <td>${fmtD(m.fecha)}</td><td><b>${esc(m.motorista)}</b></td><td class="num">${Q(m.efectivo)}</td>
     <td class="r"><input type="number" class="w-n" step="0.01" min="0" data-act="gasto" value="${+m.gasto_dropper?m.gasto_dropper:''}" placeholder="0"></td>
-    <td><input type="text" list="motivos" data-act="motivo" value="${esc(m.gasto_motivo||'')}" placeholder="—" style="width:120px"></td>
+    <td><input type="text" list="motivos" data-act="motivo" value="${esc(m.gasto_motivo||'')}" placeholder="—" style="width:105px"></td>
     <td class="num">${Q(debe)}</td>
     <td class="r"><input type="number" class="w-n" step="0.01" data-act="real" value="${m.deposito_real??''}" placeholder="${debe.toFixed(2)}"></td>
     <td class="num ${m.deposito_real!=null&&+m.pendiente>0?'neg':''}">${m.deposito_real==null?'<span class="sub">—</span>':(+m.pendiente<0?'<span class="sub">Sobró '+Q(-m.pendiente)+'</span>':Q(m.pendiente))}</td>
