@@ -602,6 +602,14 @@
         <div id="mt-extra" class="mt-extra"></div>
       </div>
     </div>
+    <div class="card" style="margin-top:16px">
+      <div class="mt-head">
+        <h3 style="margin:0">Quién recibió sus entregas</h3>
+        <button type="button" class="btn btn-primary" id="mt-rec-go" style="width:auto;padding:8px 14px;font-size:.84rem">Consultar en CPS</button>
+      </div>
+      <div class="note">Lo que el motorista anotó en CPS como <b>Recepcionado por</b>, en las entregas del período de arriba. Se consulta en vivo y no se guarda; si son muchas entregas puede tardar un par de minutos.</div>
+      <div id="mt-rec"></div>
+    </div>
   </section>
 
   <!-- GANANCIA -->
@@ -1447,6 +1455,58 @@
       row('Mejor racha', maxR + (maxR === 1 ? ' día' : ' días seguidos'));
     chartDiasMoto();
   }
+  // ---------- Quién recibió (consulta en vivo a CPS) ----------
+  let REC = null;
+  async function consultarRecepcion() {
+    const box = $('#mt-rec'), btn = $('#mt-rec-go');
+    const desde = $('#f-desde').value, hasta = $('#f-hasta').value, quien = MT_SEL;
+    if (!quien) return;
+    btn.disabled = true;
+    box.innerHTML = '<div class="note"><span class="spin"></span> Buscando sus entregas…</div>';
+    try {
+      const primera = String(quien).trim().split(/\s+/)[0];
+      const filas = await todas(() => sb.from('temu_envios').select('fecha,guia,correlativo,piloto,id_envio,registrado_at')
+        .eq('estado', 'entregado').gte('fecha', desde).lte('fecha', hasta).ilike('piloto', primera + '%').not('id_envio', 'is', null).not('guia', 'is', null));
+      const mias = filas.filter(r => normPiloto(r.piloto) === normPiloto(quien));
+      const vistos = new Set(), env = [];
+      for (const r of mias) { if (!vistos.has(r.guia)) { vistos.add(r.guia); env.push(r); } }
+      if (!env.length) { box.innerHTML = '<div class="empty-in">No tiene entregas en este período.</div>'; return; }
+      const LIM = 1500, lote = 60, res = [];
+      const todo = env.slice(0, LIM);
+      for (let i = 0; i < todo.length; i += lote) {
+        box.innerHTML = `<div class="note"><span class="spin"></span> Consultando CPS… ${N(i)} de ${N(todo.length)}</div>`;
+        const parte = todo.slice(i, i + lote);
+        const { data, error } = await sb.functions.invoke('temu-mover', { body: { accion: 'recepcion', envios: parte.map(r => ({ id_envio: r.id_envio, guia: r.guia })) } });
+        if (error || !data || !data.ok) throw new Error((data && data.error) || (error && error.message) || 'CPS no respondió');
+        res.push(...data.resultados);
+      }
+      const porGuia = new Map(res.map(r => [r.guia, r]));
+      REC = { quien, desde, hasta, total: env.length, cortado: env.length > LIM,
+        filas: todo.map(r => ({ ...r, ...(porGuia.get(r.guia) || { recepcionado_por: null, fotos: [], ok: false }) })), abierto: null };
+      dibujarRecepcion();
+    } catch (e) {
+      console.error(e);
+      box.innerHTML = '<div class="status show err">No se pudo consultar: ' + esc(e.message || String(e)) + '. Si dice que la acción no existe, falta desplegar la función temu-mover.</div>';
+    } finally { btn.disabled = false; }
+  }
+  function dibujarRecepcion() {
+    const box = $('#mt-rec'); if (!REC) { box.innerHTML = ''; return; }
+    const etq = r => r.ok ? (r.recepcionado_por || 'Sin dato en CPS') : 'No se pudo consultar';
+    const g = new Map(); for (const r of REC.filas) { const k = etq(r); if (!g.has(k)) g.set(k, []); g.get(k).push(r); }
+    const grupos = [...g].sort((a, b) => b[1].length - a[1].length);
+    const tot = REC.filas.length;
+    let h = `<div class="note" style="margin-top:10px"><b>${esc(REC.quien)}</b> · ${esc(fechaLarga(REC.desde))} a ${esc(fechaLarga(REC.hasta))} · ${N(tot)} entregas consultadas${REC.cortado ? ` (de ${N(REC.total)}; achicá el rango para ver todas)` : ''}. Tocá una fila para ver las guías.</div>
+      <div class="tablebox"><table class="hist" id="tbl-rec"><thead><tr><th>Recepcionado por</th><th class="r">Entregas</th><th class="r">%</th></tr></thead><tbody>`;
+    for (const [k, rs] of grupos) {
+      h += `<tr class="rec-g" data-k="${esc(k)}" style="cursor:pointer"><td>${REC.abierto === k ? '▾' : '▸'} ${esc(k)}</td><td class="r">${N(rs.length)}</td><td class="r">${P(rs.length / tot, 1)}</td></tr>`;
+      if (REC.abierto === k) h += rs.sort((a, b) => a.registrado_at < b.registrado_at ? -1 : 1).map(r => `<tr class="rec-d"><td colspan="3" style="font-size:.82rem;padding-left:26px">${esc(dia(r.fecha))} · ${esc(relojGT(r.registrado_at))} · Guía <b>${esc(r.guia)}</b> · ${esc(r.correlativo || '')}${(r.fotos || []).map((u, i) => ` · <a href="${esc(u)}" target="_blank" rel="noopener">📷 foto${r.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}</td></tr>`).join('');
+    }
+    h += `</tbody><tfoot><tr><th>Total</th><th class="r">${N(tot)}</th><th class="r">100%</th></tr></tfoot></table></div>`;
+    box.innerHTML = h;
+    $$('#tbl-rec tr.rec-g').forEach(tr => tr.addEventListener('click', () => { REC.abierto = REC.abierto === tr.dataset.k ? null : tr.dataset.k; dibujarRecepcion(); }));
+  }
+  $('#mt-rec-go').addEventListener('click', consultarRecepcion);
+
   function chartDiasMoto() {
     const box = $('#mt-dias'); if (!box) return; box.innerHTML = '';
     const rows = DP.filter(r => String(r.piloto_id) === String(MT_SEL) && (r.entregados > 0 || r.rechazos > 0)).sort((a, b) => a.fecha < b.fecha ? -1 : 1);
@@ -2427,7 +2487,7 @@
     if (b.dataset.t === 'hoy') dibujarHoy();
     else if (DP.length) dibujar();   // re-medir gráficos ocultos
   }));
-  $('#mt-sel').addEventListener('change', e => { MT_SEL = e.target.value; renderMotorista(); });
+  $('#mt-sel').addEventListener('change', e => { MT_SEL = e.target.value; REC = null; dibujarRecepcion(); renderMotorista(); });
   function aplicarPreset(p) {
     const [d, h] = preset(p);
     $('#f-desde').value = d; $('#f-hasta').value = h;
