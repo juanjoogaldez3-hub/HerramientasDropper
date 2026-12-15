@@ -245,6 +245,8 @@
   .tip b{display:block;color:var(--muted);font-weight:600;margin-bottom:2px}
   .tip div{display:flex;justify-content:space-between;gap:14px} .tip span:last-child{font-weight:700}
   .heatwrap{overflow-x:auto}
+  .td-sec{margin:26px 0 12px;font-family:'Sora',sans-serif;font-size:1.05rem;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .td-sec .note{font-family:inherit;font-weight:500}
   .empty-in{padding:30px 10px;text-align:center;color:var(--muted);font-size:.9rem}
   .mt-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
   .mt-sel{font:inherit;font-size:.95rem;font-weight:600;border:1px solid #cdd8cf;border-radius:10px;padding:9px 12px;background:#fcfdfc;max-width:100%;min-width:180px;color:var(--ink)}
@@ -383,6 +385,7 @@
   <div class="tabs tm-tabs" id="tabs">
     <button data-t="hoy" class="active">Hoy</button>
     <button data-t="resumen">Resumen</button>
+    <button data-t="tendencias">Tendencias</button>
     <button data-t="pilotos">Pilotos</button>
     <button data-t="motorista">Motorista</button>
     <button data-t="ganancia" class="solo-admin">Pago y ganancia</button>
@@ -483,6 +486,48 @@
         <div class="note" id="pend-note">Por llegar (centro de recepción de CPS) y en bodega sin asignar.</div>
         <div class="chart" id="ch-pend"></div>
       </div>
+    </div>
+  </section>
+
+  <!-- TENDENCIAS -->
+  <section class="tm-tab" data-t="tendencias">
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin:0">Cómo vamos</h3>
+      <div class="note">Mes, semana y últimos 30 días, sin importar el período de arriba.</div>
+      <div class="summary" id="td-kpis" style="margin-top:12px"></div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>Últimas 12 semanas</h3>
+        <div class="note">Entregados por semana (lunes a domingo). La semana en curso va más clara.</div>
+        <div class="chart" id="ch-semanas"></div>
+      </div>
+      <div class="card">
+        <h3>Últimos 6 meses</h3>
+        <div class="note">Entregados por mes. En el mes en curso, lo rayado es la proyección al cierre. Línea punteada: la meta del mes.</div>
+        <div class="chart" id="ch-meses"></div>
+      </div>
+    </div>
+    <h3 class="td-sec">Horas pico <span class="note" id="hp-rango"></span></h3>
+    <div class="grid2">
+      <div class="card">
+        <h3>Entregas por hora</h3>
+        <div class="note">Promedio de entregas en cada hora, por día con entregas. Las 3 horas más fuertes van en verde claro.</div>
+        <div class="chart" id="ch-hp"></div>
+      </div>
+      <div class="card">
+        <h3>Día de la semana y hora</h3>
+        <div class="note">Promedio de entregas por hora en cada día de la semana. Más oscuro: más entregas.</div>
+        <div class="chart heatwrap" id="ch-hp-heat"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>Horario de cada motorista</h3>
+      <div class="note">Promedio de los días que salió: a qué hora hizo la primera y la última entrega, cuántas horas estuvo entregando y cuántas entregas hizo por hora.</div>
+      <div style="overflow-x:auto"><table class="hist" id="tbl-horario">
+        <thead><tr><th>Motorista</th><th class="r">Días</th><th class="r">Primera</th><th class="r">Última</th><th class="r">Horas en calle</th><th class="r">Entregas por hora</th><th class="r">Hora más fuerte</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
     </div>
   </section>
 
@@ -856,6 +901,7 @@
       hideStatus();
       dibujar();
       if (document.querySelector('.tm-tab.show[data-t="cobro"]')) cargarCobro();
+      if (document.querySelector('.tm-tab.show[data-t="tendencias"]')) cargarTendencias();
     } catch (e) {
       console.error(e);
       status('No se pudieron cargar los datos. ' + esc(e.message || ''), 'err');
@@ -2174,6 +2220,134 @@
     dibujar();
   });
 
+  // ---------- Tendencias y horas pico ----------
+  let TD = null, HP = { key: '', rows: [] };
+  const etqH = h => (h % 12 || 12) + (h < 12 ? 'a' : 'p');
+  const minGT = iso => { const [h, m] = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Guatemala', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).format(new Date(iso)).split(':').map(Number); return h * 60 + m; };
+  const reloj = mins => { const h = Math.floor(mins / 60), m = Math.round(mins % 60); return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' a. m.' : ' p. m.'); };
+  async function cargarTendencias() {
+    const h = hoyGT(), ini = addDays(h.slice(0, 8) + '01', -1).slice(0, 8) + '01';
+    let d0 = ini; for (let i = 0; i < 4; i++) d0 = addDays(d0, -1).slice(0, 8) + '01';
+    const d0s = addDays(lunes(h), -77), desde = d0 < d0s ? d0 : d0s;
+    const desdeH = $('#f-desde').value, hastaH = $('#f-hasta').value, key = desdeH + '|' + hastaH;
+    try {
+      if (!TD || TD.hoy !== h) {
+        status('Cargando tendencias…', 'work');
+        const rows = await todas(() => sb.from('temu_dia_persona').select('fecha,entregados,rechazos').gte('fecha', desde).lte('fecha', h));
+        const g = new Map();
+        for (const r of rows) { const d = g.get(r.fecha) || { fecha: r.fecha, ent: 0, rech: 0 }; d.ent += Number(r.entregados); d.rech += Number(r.rechazos); g.set(r.fecha, d); }
+        TD = { hoy: h, dias: [...g.values()].filter(d => d.ent > 0).sort((a, b) => a.fecha < b.fecha ? -1 : 1) };
+      }
+      if (HP.key !== key && desdeH && hastaH) {
+        status('Cargando horas de entrega…', 'work');
+        HP = { key, rows: await todas(() => sb.from('temu_envios').select('fecha,registrado_at,piloto').eq('estado', 'entregado').gte('fecha', desdeH).lte('fecha', hastaH)) };
+      }
+      hideStatus(); dibujarTendencias();
+    } catch (e) { console.error(e); status('No se pudieron cargar las tendencias. ' + esc(e.message || ''), 'err'); }
+  }
+  function dibujarTendencias() {
+    if (!TD) return;
+    const h = TD.hoy, D = TD.dias, suma = (a, b) => D.filter(d => d.fecha >= a && d.fecha <= b).reduce((s, d) => s + d.ent, 0);
+    const nDias = (a, b) => D.filter(d => d.fecha >= a && d.fecha <= b).length;
+    const kpi = (k, v, d, cls) => `<div class="stat ${cls || ''}"><div class="k">${k}</div><div class="v">${v}</div>${d ? `<div class="d ${d[1] || ''}">${d[0]}</div>` : ''}</div>`;
+    const cmp = (a, b) => { if (!b) return ['sin datos para comparar']; const c = (a - b) / b; return [(c >= 0 ? '+' : '') + P(c) + ' vs ' + N(b), Math.abs(c) < 0.005 ? '' : c >= 0 ? 'up' : 'down']; };
+    // Mes en curso y proyección
+    const m1 = h.slice(0, 8) + '01', entMes = suma(m1, h), dMes = nDias(m1, h);
+    const metaMes = CFG.meta_diaria * CFG.dias_mes, prom = dMes ? entMes / dMes : 0;
+    const proy = Math.round(entMes + prom * Math.max(0, CFG.dias_mes - dMes));
+    // Mes pasado al mismo día
+    const mp = addDays(m1, -1).slice(0, 8) + '01', mpHasta = (() => { const t = mp.slice(0, 8) + h.slice(8, 10); return t > addDays(m1, -1) ? addDays(m1, -1) : t; })();
+    // Semana: lunes a hoy vs lunes pasado al mismo día
+    const l = lunes(h), entSem = suma(l, h), entSemAnt = suma(addDays(l, -7), addDays(h, -7));
+    // Últimos 30 días vs 30 anteriores (promedio por día con entregas)
+    const a30 = addDays(h, -29), b30 = addDays(h, -59), p30 = nDias(a30, h) ? suma(a30, h) / nDias(a30, h) : 0, p60 = nDias(b30, addDays(a30, -1)) ? suma(b30, addDays(a30, -1)) / nDias(b30, addDays(a30, -1)) : 0;
+    $('#td-kpis').innerHTML =
+      kpi('Este mes', N(entMes), cmp(entMes, suma(mp, mpHasta)).map((x, i) => i ? x : x.replace('vs', 'vs mes pasado al mismo día:')), 'hero') +
+      kpi('Proyección al cierre', N(proy), [P(metaMes ? proy / metaMes : 0) + ' de la meta del mes (' + N(metaMes) + ')', proy >= metaMes ? 'up' : 'down']) +
+      kpi('Le falta por día', N(Math.max(0, Math.ceil((metaMes - entMes) / Math.max(1, CFG.dias_mes - dMes)))), [`para la meta, en ${N(Math.max(0, CFG.dias_mes - dMes))} días que quedan`]) +
+      kpi('Esta semana', N(entSem), cmp(entSem, entSemAnt).map((x, i) => i ? x : x.replace('vs', 'vs semana pasada al mismo día:'))) +
+      kpi('Promedio diario (30 días)', N(p30), cmp(p30, p60).map((x, i) => i ? x : x.replace('vs', 'vs 30 días anteriores:')));
+    // 12 semanas
+    const sem = []; for (let i = 11; i >= 0; i--) { const a = addDays(l, -7 * i), b = addDays(a, 6); sem.push({ a, b, ent: suma(a, b), dias: nDias(a, b), curso: i === 0 }); }
+    barrasV($('#ch-semanas'), sem, { lbl: r => fechaLarga(r.a), val: r => r.ent, color: r => r.curso ? '#9fd39a' : '#1F7A3D',
+      tip: (r, i) => ['Semana del ' + fechaLarga(r.a) + ' al ' + fechaLarga(r.b) + (r.curso ? ' (en curso)' : ''), [['Entregados', N(r.ent)], ['Días con entregas', N(r.dias)], ['Por día', N(r.dias ? r.ent / r.dias : 0)], ...(i && sem[i - 1].ent ? [['vs semana anterior', ((r.ent - sem[i - 1].ent) >= 0 ? '+' : '') + P((r.ent - sem[i - 1].ent) / sem[i - 1].ent)]] : [])]] });
+    // 6 meses
+    const mesesR = []; let mm = m1; for (let i = 0; i < 6; i++) { mesesR.unshift(mm); mm = addDays(mm, -1).slice(0, 8) + '01'; }
+    const fin = f => addDays(addDays(f.slice(0, 8) + '28', 4).slice(0, 8) + '01', -1);
+    const mr = mesesR.map(f => ({ f, ent: suma(f, fin(f)), dias: nDias(f, fin(f)), curso: f === m1 }));
+    mr[mr.length - 1].proy = proy;
+    barrasV($('#ch-meses'), mr, { lbl: r => cap(MESES[Number(r.f.slice(5, 7)) - 1]) + ' ' + r.f.slice(2, 4), val: r => r.ent, extra: r => r.proy || 0, ref: metaMes, refLbl: 'Meta ' + N(metaMes), color: r => r.ent >= metaMes ? '#41AC3A' : '#1F7A3D',
+      tip: r => [cap(MESES[Number(r.f.slice(5, 7)) - 1]) + ' ' + r.f.slice(0, 4) + (r.curso ? ' (en curso)' : ''), [['Entregados', N(r.ent)], ['Días con entregas', N(r.dias)], ['Por día', N(r.dias ? r.ent / r.dias : 0)], ...(r.curso ? [['Proyección al cierre', N(r.proy)]] : []), ['De la meta', P(r.ent / metaMes)]]] });
+    dibujarHorasPico();
+  }
+  // Barras verticales genéricas (con proyección rayada opcional y línea de referencia)
+  function barrasV(box, rows, o) {
+    box.innerHTML = '';
+    const W = Math.max(300, box.clientWidth), H = 230;
+    const ymax = niceMax(Math.max(o.ref || 0, ...rows.map(r => Math.max(o.val(r), o.extra ? o.extra(r) : 0))) * 1.1 || 1);
+    const ticks = [0, ymax / 2, ymax];
+    const m = { t: 16, r: 6, b: 26, l: medir(box, ticks.map(N), 'tick') + 10 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b, band = iw / rows.length, bw = Math.min(34, band * 0.7);
+    const y = v => m.t + ih - (v / ymax) * ih, cx = i => m.l + band * i + band / 2;
+    const step = Math.ceil(rows.length / Math.max(1, Math.floor(iw / 48)));
+    let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}"><defs><pattern id="rayas${box.id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#e3f1e0"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9fd39a" stroke-width="3"/></pattern></defs>`;
+    for (const v of ticks) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#eef2ef"/><text class="tick" x="${m.l - 8}" y="${y(v)}" dy="0.32em" text-anchor="end">${N(v)}</text>`;
+    rows.forEach((r, i) => {
+      const v = o.val(r), ex = o.extra ? o.extra(r) : 0;
+      if (ex > v) s += `<rect data-i="${i}" x="${cx(i) - bw / 2}" y="${y(ex)}" width="${bw}" height="${y(v) - y(ex)}" rx="4" fill="url(#rayas${box.id})"/>`;
+      s += `<rect data-i="${i}" x="${cx(i) - bw / 2}" y="${y(v)}" width="${bw}" height="${Math.max(0, y(0) - y(v))}" rx="4" fill="${o.color(r, i)}"/>`;
+      if (band >= 30) s += `<text class="val" x="${cx(i)}" y="${y(Math.max(v, ex)) - 5}" text-anchor="middle">${N(ex > v ? ex : v)}</text>`;
+      if (i % step === 0) s += `<text class="tick" x="${cx(i)}" y="${H - 8}" text-anchor="middle">${esc(o.lbl(r))}</text>`;
+    });
+    if (o.ref) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(o.ref)}" y2="${y(o.ref)}" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="5 4"/><text class="tick" x="${m.l + 4}" y="${y(o.ref) - 6}" style="fill:#c0392b">${esc(o.refLbl)}</text>`;
+    s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="#cdd8cf"/></svg>`;
+    box.innerHTML = s;
+    const tip = tooltip(box);
+    $$('rect[data-i]', box).forEach(el => { const i = +el.dataset.i, [t, l] = o.tip(rows[i], i); el.addEventListener('pointermove', ev => tip.show(ev, t, l)); el.addEventListener('pointerleave', tip.hide); });
+  }
+  function dibujarHorasPico() {
+    const R = HP.rows, dias = new Set(R.map(r => r.fecha));
+    $('#hp-rango').textContent = $('#f-desde').value ? 'del ' + fechaLarga($('#f-desde').value) + ' al ' + fechaLarga($('#f-hasta').value) + ' (el período de arriba)' : '';
+    const vacio = '<div class="empty-in">Sin entregas en este período.</div>';
+    if (!R.length) { $('#ch-hp').innerHTML = vacio; $('#ch-hp-heat').innerHTML = vacio; $('#tbl-horario tbody').innerHTML = '<tr><td colspan="7" class="empty-in">Sin entregas en este período.</td></tr>'; return; }
+    // Por hora
+    const cnt = new Map(); R.forEach(r => { const hh = horaGT(r.registrado_at); cnt.set(hh, (cnt.get(hh) || 0) + 1); });
+    const hs = [...cnt.keys()], h0 = Math.min(...hs), h1 = Math.max(...hs), nd = dias.size;
+    const rows = []; for (let hh = h0; hh <= h1; hh++) rows.push({ h: hh, n: cnt.get(hh) || 0 });
+    const top3 = [...rows].sort((a, b) => b.n - a.n).slice(0, 3).filter(r => r.n).map(r => r.h);
+    barrasV($('#ch-hp'), rows, { lbl: r => etqH(r.h), val: r => r.n / nd, color: r => top3.includes(r.h) ? '#41AC3A' : '#1F7A3D',
+      tip: r => [etqH(r.h) + ' – ' + etqH(r.h + 1), [['Promedio por día', D1(r.n / nd)], ['Total del período', N(r.n)], ['Del total', P(r.n / R.length, 1)]]] });
+    // Día de la semana × hora
+    const box = $('#ch-hp-heat'); box.innerHTML = '';
+    const orden = [1, 2, 3, 4, 5, 6, 0], diasSem = new Map(); dias.forEach(f => { const w = new Date(f + 'T12:00:00Z').getUTCDay(); diasSem.set(w, (diasSem.get(w) || 0) + 1); });
+    const wds = orden.filter(w => diasSem.get(w)), cell = new Map();
+    R.forEach(r => { const w = new Date(r.fecha + 'T12:00:00Z').getUTCDay(), k = w + '|' + horaGT(r.registrado_at); cell.set(k, (cell.get(k) || 0) + 1); });
+    const prom = (w, hh) => (cell.get(w + '|' + hh) || 0) / diasSem.get(w);
+    let vmax = 0; wds.forEach(w => rows.forEach(r => { vmax = Math.max(vmax, prom(w, r.h)); }));
+    const lw = 44, top = 20, ch = 30, W = Math.max(box.clientWidth, lw + rows.length * 30), cw = (W - lw) / rows.length, H = top + wds.length * ch;
+    let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" style="width:${W}px;max-width:none">`;
+    rows.forEach((r, j) => { s += `<text class="tick" x="${lw + cw * j + cw / 2}" y="12" text-anchor="middle">${etqH(r.h)}</text>`; });
+    wds.forEach((w, i) => {
+      const yy = top + i * ch;
+      s += `<text class="lbl" x="${lw - 8}" y="${yy + ch / 2}" dy="0.32em" text-anchor="end">${cap(DIAS[w])}</text>`;
+      rows.forEach((r, j) => {
+        const v = prom(w, r.h), x0 = lw + cw * j + 1.5, ww = cw - 3;
+        if (v > 0) { const o = 0.12 + 0.88 * (v / vmax); s += `<rect data-w="${w}" data-h="${r.h}" x="${x0}" y="${yy + 2}" width="${ww}" height="${ch - 4}" rx="4" fill="#1F7A3D" fill-opacity="${o.toFixed(2)}"/>`; if (cw >= 26) s += `<text class="val" x="${x0 + ww / 2}" y="${yy + ch / 2}" dy="0.32em" text-anchor="middle" style="pointer-events:none;font-size:.68rem;fill:${o > 0.55 ? '#fff' : 'var(--ink)'}">${Math.round(v)}</text>`; }
+        else s += `<rect x="${x0}" y="${yy + 2}" width="${ww}" height="${ch - 4}" rx="4" fill="none" stroke="#eef2ef"/>`;
+      });
+    });
+    box.innerHTML = s + '</svg>';
+    const tip = tooltip(box);
+    $$('rect[data-w]', box).forEach(el => { const w = +el.dataset.w, hh = +el.dataset.h; el.addEventListener('pointermove', ev => tip.show(ev, cap(DIAS[w]) + ' · ' + etqH(hh) + ' – ' + etqH(hh + 1), [['Promedio', D1(prom(w, hh))], ['Días ' + DIAS[w] + ' en el período', N(diasSem.get(w))]])); el.addEventListener('pointerleave', tip.hide); });
+    // Horario por motorista
+    const pm = new Map();
+    R.forEach(r => { const p = persona(r.piloto), k = p + '|' + r.fecha, t = minGT(r.registrado_at); let d = pm.get(k); if (!d) { d = { p, f: r.fecha, a: t, b: t, n: 0, hs: new Map() }; pm.set(k, d); } d.a = Math.min(d.a, t); d.b = Math.max(d.b, t); d.n++; const hh = Math.floor(t / 60); d.hs.set(hh, (d.hs.get(hh) || 0) + 1); });
+    const per = new Map();
+    pm.forEach(d => { let x = per.get(d.p); if (!x) { x = { p: d.p, dias: 0, a: 0, b: 0, horas: 0, n: 0, hs: new Map() }; per.set(d.p, x); } x.dias++; x.a += d.a; x.b += d.b; x.horas += Math.max(0, d.b - d.a) / 60; x.n += d.n; d.hs.forEach((v, k) => x.hs.set(k, (x.hs.get(k) || 0) + v)); });
+    const L = [...per.values()].sort((a, b) => b.n - a.n);
+    $('#tbl-horario tbody').innerHTML = L.map(x => { const fuerte = [...x.hs.entries()].sort((a, b) => b[1] - a[1])[0]; return `<tr><td>${esc(x.p)}</td><td class="r num">${N(x.dias)}</td><td class="r num">${reloj(x.a / x.dias)}</td><td class="r num">${reloj(x.b / x.dias)}</td><td class="r num">${D1(x.horas / x.dias)} h</td><td class="r num">${x.horas ? D1(x.n / x.horas) : '—'}</td><td class="r num">${fuerte ? etqH(fuerte[0]) + ' – ' + etqH(fuerte[0] + 1) : '—'}</td></tr>`; }).join('');
+  }
+
   // ---------- Pestañas, filtros ----------
   $$('#tabs button').forEach(b => b.addEventListener('click', () => {
     $$('#tabs button').forEach(o => o.classList.toggle('active', o === b));
@@ -2184,6 +2358,7 @@
     if (b.dataset.t === 'buscar') setTimeout(() => $('#bg-q').focus(), 50);
     if (b.dataset.t === 'mover') abrirMover();
     if (b.dataset.t === 'cobro') cargarCobro();
+    if (b.dataset.t === 'tendencias') cargarTendencias();
     if (b.dataset.t === 'hoy') dibujarHoy();
     else if (DP.length) dibujar();   // re-medir gráficos ocultos
   }));
@@ -2196,7 +2371,7 @@
   }
   $$('#presets button').forEach(b => b.addEventListener('click', () => aplicarPreset(b.dataset.p)));
   ['#f-desde', '#f-hasta'].forEach(s => $(s).addEventListener('change', () => { $$('#presets button').forEach(b => b.classList.remove('active')); cargar(); }));
-  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (document.body.classList.contains('modo-hoy')) dibujarHoy(); else if (DP.length) dibujar(); }, 150); });
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (document.body.classList.contains('modo-hoy')) dibujarHoy(); else if (DP.length) dibujar(); if (document.querySelector('.tm-tab.show[data-t="tendencias"]')) dibujarTendencias(); }, 150); });
 
   $('#logout').addEventListener('click', e => { e.preventDefault(); window.dropperAuth.signOut(); });
 
