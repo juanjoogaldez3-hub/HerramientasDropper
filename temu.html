@@ -220,6 +220,20 @@
     .bg-prueba{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
   .bg-prueba a{font-size:.85rem;font-weight:600;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.05);color:inherit;text-decoration:none}
   .bg-prueba a:hover{background:rgba(0,0,0,.1)}
+  .fv{position:fixed;inset:0;z-index:1000;background:rgba(10,20,14,.78);display:flex;align-items:center;justify-content:center;padding:16px}
+  .fv[hidden]{display:none}
+  .fv-box{background:#fff;border-radius:14px;max-width:min(920px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+  .fv-top{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #eef2ef;font-size:.9rem}
+  .fv-n{color:var(--muted);font-size:.8rem}
+  .fv-x{all:unset;cursor:pointer;margin-left:auto;font-size:1.1rem;padding:2px 8px;border-radius:6px}
+  .fv-x:hover{background:#f0f3f1}
+  .fv-img{position:relative;background:#111;display:flex;align-items:center;justify-content:center;min-height:200px}
+  .fv-img img{display:block;max-width:100%;max-height:calc(100vh - 140px);object-fit:contain}
+  .fv-nav{all:unset;cursor:pointer;position:absolute;top:50%;transform:translateY(-50%);color:#fff;font-size:2rem;padding:6px 12px;background:rgba(0,0,0,.35);border-radius:8px}
+  .fv-nav:first-child{left:8px} .fv-nav:last-child{right:8px}
+  .fv-nav[hidden]{display:none}
+  .fv-msg{padding:14px;color:#c0392b;font-size:.88rem}
+  .fv-bot{padding:8px 14px;text-align:right;font-size:.84rem;border-top:1px solid #eef2ef}
   footer{margin-top:28px}
   }
   .meta-bar{height:10px;border-radius:6px;background:var(--grey);overflow:hidden;margin-top:8px}
@@ -814,6 +828,15 @@
       </table>
     </div>
   </section>
+
+  <div class="fv" id="fv" hidden>
+    <div class="fv-box" role="dialog" aria-modal="true" aria-label="Foto de entrega">
+      <div class="fv-top"><b id="fv-t">Foto de entrega</b><span class="fv-n" id="fv-n"></span><button type="button" class="fv-x" id="fv-x" aria-label="Cerrar">✕</button></div>
+      <div class="fv-img"><button type="button" class="fv-nav" id="fv-prev" aria-label="Anterior">‹</button><img id="fv-img" alt="Foto de entrega"><button type="button" class="fv-nav" id="fv-next" aria-label="Siguiente">›</button></div>
+      <div class="fv-msg" id="fv-msg" hidden>No se pudo mostrar la foto.</div>
+      <div class="fv-bot"><a id="fv-dl" href="#" target="_blank" rel="noopener">Descargar</a></div>
+    </div>
+  </div>
 
   <footer>Dropper · Smart Delivery — los datos vienen de CPS LastMile; se guardan en la base de Dropper sin direcciones ni datos de quien recibe.</footer>
 </div>
@@ -1499,13 +1522,42 @@
       <div class="tablebox"><table class="hist" id="tbl-rec"><thead><tr><th>Recepcionado por</th><th class="r">Entregas</th><th class="r">%</th></tr></thead><tbody>`;
     for (const [k, rs] of grupos) {
       h += `<tr class="rec-g" data-k="${esc(k)}" style="cursor:pointer"><td>${REC.abierto === k ? '▾' : '▸'} ${esc(k)}</td><td class="r">${N(rs.length)}</td><td class="r">${P(rs.length / tot, 1)}</td></tr>`;
-      if (REC.abierto === k) h += rs.sort((a, b) => a.registrado_at < b.registrado_at ? -1 : 1).map(r => `<tr class="rec-d"><td colspan="3" style="font-size:.82rem;padding-left:26px">${esc(dia(r.fecha))} · ${esc(relojGT(r.registrado_at))} · Guía <b>${esc(r.guia)}</b> · ${esc(r.correlativo || '')}${(r.fotos || []).map((u, i) => ` · <a href="${esc(u)}" target="_blank" rel="noopener">📷 foto${r.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}</td></tr>`).join('');
+      if (REC.abierto === k) h += rs.sort((a, b) => a.registrado_at < b.registrado_at ? -1 : 1).map(r => `<tr class="rec-d"><td colspan="3" style="font-size:.82rem;padding-left:26px">${esc(dia(r.fecha))} · ${esc(relojGT(r.registrado_at))} · Guía <b>${esc(r.guia)}</b> · ${esc(r.correlativo || '')}${(r.fotos || []).map((u, i) => ` · <a href="${esc(u)}" class="foto-ver" data-titulo="Guía ${esc(r.guia)} · ${esc(dia(r.fecha))}">📷 foto${r.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}</td></tr>`).join('');
     }
     h += `</tbody><tfoot><tr><th>Total</th><th class="r">${N(tot)}</th><th class="r">100%</th></tr></tfoot></table></div>`;
     box.innerHTML = h;
     $$('#tbl-rec tr.rec-g').forEach(tr => tr.addEventListener('click', () => { REC.abierto = REC.abierto === tr.dataset.k ? null : tr.dataset.k; dibujarRecepcion(); }));
   }
   $('#mt-rec-go').addEventListener('click', consultarRecepcion);
+
+  // ---------- Visor de fotos de entrega (se ven en la página, sin descargar) ----------
+  let FV = { lista: [], i: 0 };
+  function fvMostrar() {
+    const it = FV.lista[FV.i]; if (!it) return;
+    $('#fv-msg').hidden = true; $('#fv-img').hidden = false;
+    $('#fv-img').src = it.url; $('#fv-dl').href = it.url; $('#fv-t').textContent = it.titulo || 'Foto de entrega';
+    $('#fv-n').textContent = FV.lista.length > 1 ? (FV.i + 1) + ' de ' + FV.lista.length : '';
+    $('#fv-prev').hidden = $('#fv-next').hidden = FV.lista.length < 2;
+  }
+  function fvCerrar() { $('#fv').hidden = true; $('#fv-img').removeAttribute('src'); }
+  document.addEventListener('click', ev => {
+    const a = ev.target.closest && ev.target.closest('a.foto-ver'); if (!a) return;
+    ev.preventDefault();
+    const grupo = [...(a.closest('table, .bg-prueba') || document).querySelectorAll('a.foto-ver')];
+    FV = { lista: grupo.map(x => ({ url: x.getAttribute('href'), titulo: x.dataset.titulo })), i: Math.max(0, grupo.indexOf(a)) };
+    $('#fv').hidden = false; fvMostrar();
+  });
+  $('#fv-img').addEventListener('error', () => { if ($('#fv-img').getAttribute('src')) { $('#fv-img').hidden = true; $('#fv-msg').hidden = false; } });
+  $('#fv-x').addEventListener('click', fvCerrar);
+  $('#fv').addEventListener('click', ev => { if (ev.target.id === 'fv') fvCerrar(); });
+  $('#fv-prev').addEventListener('click', () => { FV.i = (FV.i - 1 + FV.lista.length) % FV.lista.length; fvMostrar(); });
+  $('#fv-next').addEventListener('click', () => { FV.i = (FV.i + 1) % FV.lista.length; fvMostrar(); });
+  document.addEventListener('keydown', ev => {
+    if ($('#fv').hidden) return;
+    if (ev.key === 'Escape') fvCerrar();
+    else if (ev.key === 'ArrowLeft') $('#fv-prev').click();
+    else if (ev.key === 'ArrowRight') $('#fv-next').click();
+  });
 
   function chartDiasMoto() {
     const box = $('#mt-dias'); if (!box) return; box.innerHTML = '';
@@ -2273,7 +2325,7 @@
         ${c ? `<div><span>Motorista en CPS</span><b>${esc(c.piloto || '—')}</b></div><div><span>Ruta en CPS</span><b>${esc(c.ruta || '—')}</b></div>` : ''}
         ${ultimo && ultimo.tamano ? `<div><span>Tamaño</span><b>${esc(ultimo.tamano)}</b></div>` : ''}
         ${ent && ent.recepcionado_por ? `<div><span>Recepcionado por</span><b>${esc(ent.recepcionado_por)}</b></div>` : ''}</div>
-        ${ent && (ent.fotos.length || ent.lat != null) ? `<div class="bg-prueba">${ent.fotos.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">📷 Foto de entrega${ent.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}${ent.lat != null ? `<a href="https://www.google.com/maps?q=${ent.lat},${ent.lng}" target="_blank" rel="noopener">📍 Dónde se entregó</a>` : ''}</div>` : ''}</div>`;
+        ${ent && (ent.fotos.length || ent.lat != null) ? `<div class="bg-prueba">${ent.fotos.map((u, i) => `<a href="${esc(u)}" class="foto-ver" data-titulo="Guía ${esc(guia)}">📷 Foto de entrega${ent.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}${ent.lat != null ? `<a href="https://www.google.com/maps?q=${ent.lat},${ent.lng}" target="_blank" rel="noopener">📍 Dónde se entregó</a>` : ''}</div>` : ''}</div>`;
       // Historial
       const ev = H.map(r => ({ t: r.registrado_at, txt: (r.estado === 'entregado' ? '<b class="good" style="color:var(--green)">Entregado</b>' : r.estado === 'rechazo' ? '<b style="color:#c0392b">Rechazado</b>' : 'Registrado') + ' · ' + esc(nomR(r)) + (r.motivo ? ' · ' + esc(cap(r.motivo)) : '') }))
         .concat(M.map(m => ({ t: m.created_at, txt: (m.ok ? '<b>Movido</b>' : '<b>Intento de mover</b>') + ' de ' + esc(m.piloto_origen || '—') + ' a ' + esc(m.piloto_destino || '—') + (m.motivo ? ' · “' + esc(m.motivo) + '”' : '') + (m.hecho_por ? ' · por ' + esc(m.hecho_por) : '') + (m.ok ? '' : ' · ' + esc(m.mensaje || '')) })))
