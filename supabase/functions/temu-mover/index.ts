@@ -207,11 +207,42 @@ async function pendientesRuta(token: string, idEmpresa: number, ruta: string, es
   });
 }
 
-async function buscar(token: string, idEmpresa: number, guia: string) {
+// Prueba de entrega de CPS: quién recibió, cuándo y la foto. Solo se consulta en vivo, no se guarda.
+async function pruebaEntrega(token: string, idEnvio: number, guia: string) {
+  const r = await cps(`/Envio/${idEnvio}/getInfoEnvio`, token);
+  const d = r?.DATA;
+  if (r?.STATUS !== 1 || !d) return null;
+  const pt: any[] = Array.isArray(d.LIST_PAGOS_RECHAZO_PT) ? d.LIST_PAGOS_RECHAZO_PT : [];
+  const mio = pt.filter((x) => !x?.IDENTIFICADOR_DETALLE || String(x.IDENTIFICADOR_DETALLE) === guia);
+  const pago = [...mio].reverse().find((x) => x?.ID_PAGO) ?? null;
+  let quien = String(pago?.RESPONSABLE_PACKAGE ?? pago?.RECEPTOR ?? "").trim();
+  if (!quien) {
+    const ev = (Array.isArray(d.LIST_TRACKING) ? d.LIST_TRACKING : []).map((t: any) => String(t?.EVENTO ?? ""))
+      .reverse().find((t: string) => /entrega del env[ií]o a:/i.test(t));
+    if (ev) quien = ev.replace(/^.*entrega del env[ií]o a:\s*/i, "").trim();
+  }
+  const fotos = (Array.isArray(d.ARCHIVOS_ENVIO_DETALLE) ? d.ARCHIVOS_ENVIO_DETALLE : [])
+    .map((a: any) => String(a?.URL ?? "")).filter((u: string) => /^https:\/\//.test(u));
+  const lat = Number(pago?.LATITUDE), lng = Number(pago?.LONGITUDE);
+  return {
+    recepcionado_por: quien || null,
+    fecha: isoCps(pago?.FECHA_REGISTRO),
+    fotos,
+    lat: Number.isFinite(lat) && lat !== 0 ? lat : null,
+    lng: Number.isFinite(lng) && lng !== 0 ? lng : null,
+  };
+}
+
+async function buscar(token: string, idEmpresa: number, guia: string, idEnvioPista?: unknown) {
   const g = String(guia ?? "").trim();
   if (!/^[A-Za-z0-9-]{4,30}$/.test(g)) throw new Error("Escribí un número de guía válido");
   let cps_: any = null, errorCps: string | null = null;
   try { cps_ = await consultar(token, g); } catch (e) { errorCps = e instanceof Error ? e.message : String(e); }
+  let entrega: any = null;
+  const idEnvio = Number(cps_?.id_envio ?? idEnvioPista);
+  if (Number.isInteger(idEnvio) && idEnvio > 0) {
+    try { entrega = await pruebaEntrega(token, idEnvio, g); } catch { /* si falla, se muestra lo demás */ }
+  }
   // ¿Está en lo que viene para mañana (recepción / bodega)?
   let pendiente: any = null;
   try {
@@ -220,7 +251,7 @@ async function buscar(token: string, idEmpresa: number, guia: string) {
     const x = l.find((p) => String(p?.IDENTIFICADOR_DETALLE) === g);
     if (x) pendiente = { ruta: x.RUTA_FINAL ?? null, estado: x.ESTADO_OBJETO ?? null, id_estado_objeto: x.ID_ESTADO_OBJETO ?? null, desde: x.FECHA_PENDIENTE ?? null, correlativo: x.CORRELATIVO ?? null, recibe: x.CLIENTE_EXTERNO ?? null };
   } catch { /* si falla, se muestra lo demás */ }
-  return { guia: g, cps: cps_, error_cps: errorCps, pendiente };
+  return { guia: g, cps: cps_, error_cps: errorCps, pendiente, entrega };
 }
 
 async function mover(token: string, idEmpresa: number, body: any, email: string | null) {
@@ -284,7 +315,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, ...(await listar(token, idEmpresa, pid)) });
     }
     if (body.accion === "paquetes") return json({ ok: true, ...(await paquetes(token, idEmpresa, body)) });
-    if (body.accion === "buscar") return json({ ok: true, ...(await buscar(token, idEmpresa, body.guia)) });
+    if (body.accion === "buscar") return json({ ok: true, ...(await buscar(token, idEmpresa, body.guia, body.id_envio)) });
     if (body.accion === "mover") return json({ ok: true, ...(await mover(token, idEmpresa, body, u.user.email ?? null)) });
     return json({ error: "accion_desconocida" }, 400);
   } catch (e) {

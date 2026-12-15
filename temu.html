@@ -217,7 +217,10 @@
     #tbl-mov th:nth-child(5),#tbl-mov td:nth-child(5),#tbl-mov th:nth-child(6),#tbl-mov td:nth-child(6){display:none}
     .mv-pk{flex-wrap:wrap}.mv-pk small{flex-basis:100%;text-align:left;margin-left:27px}
     table.hist th,table.hist td{padding:9px 10px}
-    footer{margin-top:28px}
+    .bg-prueba{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .bg-prueba a{font-size:.85rem;font-weight:600;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.05);color:inherit;text-decoration:none}
+  .bg-prueba a:hover{background:rgba(0,0,0,.1)}
+  footer{margin-top:28px}
   }
   .meta-bar{height:10px;border-radius:6px;background:var(--grey);overflow:hidden;margin-top:8px}
   .meta-bar span{display:block;height:100%;background:linear-gradient(90deg,var(--green),var(--lime));border-radius:6px}
@@ -716,7 +719,7 @@
   <section class="tm-tab" data-t="buscar">
     <div class="card">
       <h3>Buscar un paquete</h3>
-      <div class="note">Escribí la guía (por ejemplo 94647158) o el número de envío (ENV26/0711273). Te dice dónde está ahorita en CPS, quién lo recibe y todo lo que ha pasado con él.</div>
+      <div class="note">Escribí la guía (por ejemplo 94647158) o el número de envío (ENV26/0711273). Te dice dónde está ahorita en CPS, a quién va dirigido, quién lo recibió (con la foto de entrega) y todo lo que ha pasado con él.</div>
       <form class="mv-row" id="bg-form" autocomplete="off">
         <label>Guía o número de envío
           <input id="bg-q" inputmode="text" placeholder="94647158" style="font-family:inherit;font-size:1rem;border:1px solid #cdd8cf;border-radius:10px;padding:10px 12px;width:100%;background:#fcfdfc">
@@ -1137,7 +1140,7 @@
       const mapa = p.direccion ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.direccion)}" target="_blank" rel="noopener">Mapa</a>` : '';
       return `<div class="pk ${p.zona_ok === false ? 'pk-fuera' : ''}">
         <div class="pk-top"><b>${esc(p.guia)}</b><span class="pk-env">${esc(p.correlativo || '')}</span><span class="pk-est ${cl}">${et}</span></div>
-        ${p.recibe ? `<div class="pk-rec">Recibe: <b>${esc(p.recibe)}</b></div>` : ''}
+        ${p.recibe ? `<div class="pk-rec">Para: <b>${esc(p.recibe)}</b></div>` : ''}
         ${horasPk(p)}
         <div class="pk-dir">${esc(p.direccion || 'Sin dirección en CPS')}</div>
         <div class="zonas">${zona}<span>${esc(p.ruta)}</span>${d.porRuta && p.piloto ? `<span>${esc(p.piloto)}</span>` : ''}${p.motivo ? `<span>${esc(cap(p.motivo))}</span>` : ''}${mapa ? `<span class="pk-map">${mapa}</span>` : ''}</div>
@@ -2180,14 +2183,16 @@
         guia = data[0].guia;
       } else guia = guia.replace(/\D/g, '');
       if (!guia) { box.innerHTML = '<div class="bg-ahora warn">Escribí una guía o un número de envío.</div>'; return; }
+      const { data: idE } = await sb.from('temu_envios').select('id_envio').eq('guia', guia).not('id_envio', 'is', null).limit(1);
+      const idEnvio = idE && idE.length ? idE[0].id_envio : null;
       const [hist, movs, cps] = await Promise.all([
-        sb.from('temu_envios').select('fecha,registrado_at,correlativo,piloto_id,piloto,estado,motivo,tamano').eq('guia', guia).order('registrado_at'),
+        sb.from('temu_envios').select('fecha,registrado_at,correlativo,piloto_id,piloto,estado,motivo,tamano,id_envio').eq('guia', guia).order('registrado_at'),
         sb.from('temu_movimientos').select('created_at,hecho_por,piloto_origen,piloto_destino,ruta_destino,motivo,ok,mensaje').eq('wrhs', guia).order('created_at'),
-        sb.functions.invoke('temu-mover', { body: { accion: 'buscar', guia } }),
+        sb.functions.invoke('temu-mover', { body: { accion: 'buscar', guia, id_envio: idEnvio } }),
       ]);
       const H = (hist.data || []), M = (movs.data || []), C = cps.data || {};
       const nomR = r => persona(r.piloto) || ((window.__tiposHoy && window.__tiposHoy.get(r.piloto_id)) || {}).nombre || '';
-      const c = C.cps, pend = C.pendiente;
+      const c = C.cps, pend = C.pendiente, ent = C.entrega;
       const entregado = H.find(r => r.estado === 'entregado');
       const ultimo = H[H.length - 1];
       const corr = (c && c.correlativo) || (pend && pend.correlativo) || (ultimo && ultimo.correlativo) || '';
@@ -2204,9 +2209,11 @@
       } else { cls = 'warn'; titulo = 'CPS no lo encontró'; texto = esc(C.error_cps || cps.error?.message || 'Revisá el número.'); }
       let html = `<div class="bg-ahora ${cls}"><div class="t">${titulo}</div><div>${texto}</div>
         <div class="bg-kv"><div><span>Guía</span><b>${esc(guia)}</b></div><div><span>Envío</span><b>${esc(corr || '—')}</b></div>
-        ${(c && c.recibe) || (pend && pend.recibe) ? `<div><span>Recibe</span><b>${esc((c && c.recibe) || pend.recibe)}</b></div>` : ''}
+        ${(c && c.recibe) || (pend && pend.recibe) ? `<div><span>Destinatario</span><b>${esc((c && c.recibe) || pend.recibe)}</b></div>` : ''}
         ${c ? `<div><span>Motorista en CPS</span><b>${esc(c.piloto || '—')}</b></div><div><span>Ruta en CPS</span><b>${esc(c.ruta || '—')}</b></div>` : ''}
-        ${ultimo && ultimo.tamano ? `<div><span>Tamaño</span><b>${esc(ultimo.tamano)}</b></div>` : ''}</div></div>`;
+        ${ultimo && ultimo.tamano ? `<div><span>Tamaño</span><b>${esc(ultimo.tamano)}</b></div>` : ''}
+        ${ent && ent.recepcionado_por ? `<div><span>Recepcionado por</span><b>${esc(ent.recepcionado_por)}</b></div>` : ''}</div>
+        ${ent && (ent.fotos.length || ent.lat != null) ? `<div class="bg-prueba">${ent.fotos.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">📷 Foto de entrega${ent.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}${ent.lat != null ? `<a href="https://www.google.com/maps?q=${ent.lat},${ent.lng}" target="_blank" rel="noopener">📍 Dónde se entregó</a>` : ''}</div>` : ''}</div>`;
       // Historial
       const ev = H.map(r => ({ t: r.registrado_at, txt: (r.estado === 'entregado' ? '<b class="good" style="color:var(--green)">Entregado</b>' : r.estado === 'rechazo' ? '<b style="color:#c0392b">Rechazado</b>' : 'Registrado') + ' · ' + esc(nomR(r)) + (r.motivo ? ' · ' + esc(cap(r.motivo)) : '') }))
         .concat(M.map(m => ({ t: m.created_at, txt: (m.ok ? '<b>Movido</b>' : '<b>Intento de mover</b>') + ' de ' + esc(m.piloto_origen || '—') + ' a ' + esc(m.piloto_destino || '—') + (m.motivo ? ' · “' + esc(m.motivo) + '”' : '') + (m.hecho_por ? ' · por ' + esc(m.hecho_por) : '') + (m.ok ? '' : ' · ' + esc(m.mensaje || '')) })))
