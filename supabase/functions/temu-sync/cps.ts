@@ -127,3 +127,17 @@ export function contarZonasPendientes(items: any[]) {
   }
   return [...g.values()];
 }
+
+// Zona de cada guía según el detalle de "Rendimiento por ruta" de CPS. Solo se guarda el número
+// de zona y la ruta (la dirección no se guarda). zona "?" = la dirección no la dice.
+export function zonasGuias(items: any[], ruta: string, fecha: string) {
+  const out = new Map<string, { guia: string; fecha: string; ruta: string; zona: string }>();
+  for (const x of items) {
+    if (x?.IDENTIFICADOR_DETALLE == null) continue;
+    const guia = String(x.IDENTIFICADOR_DETALLE);
+    const z = zonaDe(x?.DIRECCION_DESTINO);
+    out.set(guia, { guia, fecha, ruta, zona: z === null ? "?" : String(z) });
+  }
+  return [...out.values()];
+}
+
