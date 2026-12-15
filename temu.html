@@ -1522,7 +1522,7 @@
       <div class="tablebox"><table class="hist" id="tbl-rec"><thead><tr><th>Recepcionado por</th><th class="r">Entregas</th><th class="r">%</th></tr></thead><tbody>`;
     for (const [k, rs] of grupos) {
       h += `<tr class="rec-g" data-k="${esc(k)}" style="cursor:pointer"><td>${REC.abierto === k ? '▾' : '▸'} ${esc(k)}</td><td class="r">${N(rs.length)}</td><td class="r">${P(rs.length / tot, 1)}</td></tr>`;
-      if (REC.abierto === k) h += rs.sort((a, b) => a.registrado_at < b.registrado_at ? -1 : 1).map(r => `<tr class="rec-d"><td colspan="3" style="font-size:.82rem;padding-left:26px">${esc(dia(r.fecha))} · ${esc(relojGT(r.registrado_at))} · Guía <b>${esc(r.guia)}</b> · ${esc(r.correlativo || '')}${(r.fotos || []).map((u, i) => ` · <a href="${esc(u)}" class="foto-ver" data-titulo="Guía ${esc(r.guia)} · ${esc(dia(r.fecha))}">📷 foto${r.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}</td></tr>`).join('');
+      if (REC.abierto === k) h += rs.sort((a, b) => a.registrado_at < b.registrado_at ? -1 : 1).map(r => `<tr class="rec-d"><td colspan="3" style="font-size:.82rem;padding-left:26px">${esc(dia(r.fecha))} · ${esc(relojGT(r.registrado_at))} · Guía <b>${esc(r.guia)}</b> · ${esc(r.correlativo || '')}${(r.fotos || []).map((u, i) => ` · <a href="${esc(u)}" class="foto-ver" data-grupo="${esc(r.guia)}" data-titulo="Guía ${esc(r.guia)} · ${esc(dia(r.fecha))}">📷 foto${r.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}</td></tr>`).join('');
     }
     h += `</tbody><tfoot><tr><th>Total</th><th class="r">${N(tot)}</th><th class="r">100%</th></tr></tfoot></table></div>`;
     box.innerHTML = h;
@@ -1543,7 +1543,7 @@
   document.addEventListener('click', ev => {
     const a = ev.target.closest && ev.target.closest('a.foto-ver'); if (!a) return;
     ev.preventDefault();
-    const grupo = [...(a.closest('table, .bg-prueba') || document).querySelectorAll('a.foto-ver')];
+    const grupo = [...document.querySelectorAll('a.foto-ver')].filter(x => x.dataset.grupo === a.dataset.grupo);
     FV = { lista: grupo.map(x => ({ url: x.getAttribute('href'), titulo: x.dataset.titulo })), i: Math.max(0, grupo.indexOf(a)) };
     $('#fv').hidden = false; fvMostrar();
   });
@@ -2325,7 +2325,7 @@
         ${c ? `<div><span>Motorista en CPS</span><b>${esc(c.piloto || '—')}</b></div><div><span>Ruta en CPS</span><b>${esc(c.ruta || '—')}</b></div>` : ''}
         ${ultimo && ultimo.tamano ? `<div><span>Tamaño</span><b>${esc(ultimo.tamano)}</b></div>` : ''}
         ${ent && ent.recepcionado_por ? `<div><span>Recepcionado por</span><b>${esc(ent.recepcionado_por)}</b></div>` : ''}</div>
-        ${ent && (ent.fotos.length || ent.lat != null) ? `<div class="bg-prueba">${ent.fotos.map((u, i) => `<a href="${esc(u)}" class="foto-ver" data-titulo="Guía ${esc(guia)}">📷 Foto de entrega${ent.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}${ent.lat != null ? `<a href="https://www.google.com/maps?q=${ent.lat},${ent.lng}" target="_blank" rel="noopener">📍 Dónde se entregó</a>` : ''}</div>` : ''}</div>`;
+        ${ent && (ent.fotos.length || ent.lat != null) ? `<div class="bg-prueba">${ent.fotos.map((u, i) => `<a href="${esc(u)}" class="foto-ver" data-grupo="${esc(guia)}" data-titulo="Guía ${esc(guia)}">📷 Foto de entrega${ent.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}${ent.lat != null ? `<a href="https://www.google.com/maps?q=${ent.lat},${ent.lng}" target="_blank" rel="noopener">📍 Dónde se entregó</a>` : ''}</div>` : ''}</div>`;
       // Historial
       const ev = H.map(r => ({ t: r.registrado_at, txt: (r.estado === 'entregado' ? '<b class="good" style="color:var(--green)">Entregado</b>' : r.estado === 'rechazo' ? '<b style="color:#c0392b">Rechazado</b>' : 'Registrado') + ' · ' + esc(nomR(r)) + (r.motivo ? ' · ' + esc(cap(r.motivo)) : '') }))
         .concat(M.map(m => ({ t: m.created_at, txt: (m.ok ? '<b>Movido</b>' : '<b>Intento de mover</b>') + ' de ' + esc(m.piloto_origen || '—') + ' a ' + esc(m.piloto_destino || '—') + (m.motivo ? ' · “' + esc(m.motivo) + '”' : '') + (m.hecho_por ? ' · por ' + esc(m.hecho_por) : '') + (m.ok ? '' : ' · ' + esc(m.mensaje || '')) })))
