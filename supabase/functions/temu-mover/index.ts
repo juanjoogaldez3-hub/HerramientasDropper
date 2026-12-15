@@ -10,8 +10,8 @@
 //   { "accion": "buscar", "guia": "94647158" }
 //   { "accion": "recepcion", "envios": [{ "id_envio": 889683, "guia": "1000068294" }] }   (máx. 60)
 //       → dónde está ese paquete ahorita en CPS (ruta, motorista, estado) y si
-//         está en lo que viene mañana. Solo lectura; el nombre de quien recibe se
-//         muestra pero no se guarda.
+//         está en lo que viene mañana. Solo lectura; el nombre de quien recibe y su
+//         teléfono se muestran pero no se guardan.
 //   { "accion": "paquetes", "piloto_id": 599 }  ó  { "accion": "paquetes", "ruta": "DP 7 MIXCO" }
 //       → paquetes de HOY de ese motorista o de esa ruta (en una ruta, también los que
 //         siguen en bodega), con guía, envío, estado,
@@ -225,8 +225,12 @@ async function pruebaEntrega(token: string, idEnvio: number, guia: string) {
   const fotos = (Array.isArray(d.ARCHIVOS_ENVIO_DETALLE) ? d.ARCHIVOS_ENVIO_DETALLE : [])
     .map((a: any) => String(a?.URL ?? "")).filter((u: string) => /^https:\/\//.test(u));
   const lat = Number(pago?.LATITUDE), lng = Number(pago?.LONGITUDE);
+  // Teléfonos del destinatario (de la dirección de entrega)
+  const dir = d.DIRECCION_DESTINO ?? {};
+  const telefonos = [...new Set([dir.TELEFONO, dir.CELULAR].map((t: unknown) => String(t ?? "").trim()).filter((t: string) => /\d{4}/.test(t)))];
   return {
     recepcionado_por: quien || null,
+    telefonos,
     fecha: isoCps(pago?.FECHA_REGISTRO),
     fotos,
     lat: Number.isFinite(lat) && lat !== 0 ? lat : null,
@@ -245,7 +249,7 @@ async function recepcion(token: string, body: any) {
   const resultados = await enParalelo(envios, async (x) => {
     try {
       const e = await pruebaEntrega(token, x.id_envio, x.guia);
-      return { guia: x.guia, recepcionado_por: e?.recepcionado_por ?? null, fotos: e?.fotos ?? [], ok: !!e };
+      return { guia: x.guia, recepcionado_por: e?.recepcionado_por ?? null, fotos: e?.fotos ?? [], telefonos: e?.telefonos ?? [], ok: !!e };
     } catch (err) {
       return { guia: x.guia, recepcionado_por: null, fotos: [], ok: false, error: err instanceof Error ? err.message : String(err) };
     }
