@@ -8,6 +8,7 @@
 //       → paquetes de HOY que ese motorista lleva EN CAMINO, por ruta,
 //         con su guía (WRHS) y si CPS deja moverlo.
 //   { "accion": "buscar", "guia": "94647158" }
+//   { "accion": "recepcion", "envios": [{ "id_envio": 889683, "guia": "1000068294" }] }   (máx. 60)
 //       → dónde está ese paquete ahorita en CPS (ruta, motorista, estado) y si
 //         está en lo que viene mañana. Solo lectura; el nombre de quien recibe se
 //         muestra pero no se guarda.
@@ -233,6 +234,25 @@ async function pruebaEntrega(token: string, idEnvio: number, guia: string) {
   };
 }
 
+// Quién recibió varios paquetes a la vez (pestaña Motorista). En vivo, no se guarda.
+const MAX_RECEPCION = 60;
+async function recepcion(token: string, body: any) {
+  const lista: any[] = Array.isArray(body.envios) ? body.envios : [];
+  const envios = lista.map((x) => ({ id_envio: Number(x?.id_envio), guia: String(x?.guia ?? "").trim() }))
+    .filter((x) => Number.isInteger(x.id_envio) && x.id_envio > 0 && /^[A-Za-z0-9-]{4,30}$/.test(x.guia));
+  if (!envios.length) throw new Error("No mandaste paquetes");
+  if (envios.length > MAX_RECEPCION) throw new Error(`Máximo ${MAX_RECEPCION} paquetes a la vez`);
+  const resultados = await enParalelo(envios, async (x) => {
+    try {
+      const e = await pruebaEntrega(token, x.id_envio, x.guia);
+      return { guia: x.guia, recepcionado_por: e?.recepcionado_por ?? null, fotos: e?.fotos ?? [], ok: !!e };
+    } catch (err) {
+      return { guia: x.guia, recepcionado_por: null, fotos: [], ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  return { resultados };
+}
+
 async function buscar(token: string, idEmpresa: number, guia: string, idEnvioPista?: unknown) {
   const g = String(guia ?? "").trim();
   if (!/^[A-Za-z0-9-]{4,30}$/.test(g)) throw new Error("Escribí un número de guía válido");
@@ -315,6 +335,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, ...(await listar(token, idEmpresa, pid)) });
     }
     if (body.accion === "paquetes") return json({ ok: true, ...(await paquetes(token, idEmpresa, body)) });
+    if (body.accion === "recepcion") return json({ ok: true, ...(await recepcion(token, body)) });
     if (body.accion === "buscar") return json({ ok: true, ...(await buscar(token, idEmpresa, body.guia, body.id_envio)) });
     if (body.accion === "mover") return json({ ok: true, ...(await mover(token, idEmpresa, body, u.user.email ?? null)) });
     return json({ error: "accion_desconocida" }, 400);
