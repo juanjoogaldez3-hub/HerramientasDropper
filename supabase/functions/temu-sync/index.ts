@@ -15,7 +15,7 @@
 // la página consulta temu_sync_runs para saber cuándo terminó.
 // ============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { aFila, contarZonasPendientes, limpiarNombre, unicos, DAY, md5hex, esFecha, finUTC, hoyLocal, inicioUTC, sumarDias, type Piloto } from "./cps.ts";
+import { aFila, contarZonasPendientes, zonasGuias, limpiarNombre, unicos, DAY, md5hex, esFecha, finUTC, hoyLocal, inicioUTC, sumarDias, type Piloto } from "./cps.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -135,6 +135,39 @@ async function zonasPendientes(token: string, idEmpresa: number) {
   return contarZonasPendientes(items).map((z) => ({ ...z, corte_at: corte }));
 }
 
+// Zona de cada paquete de un día (para "Rechazos por zona"): detalle de cada ruta de ese día.
+// Hoy se refresca como mucho cada 15 min; un día pasado se llena una vez después de que terminó.
+async function zonasDelDia(token: string, idEmpresa: number, fecha: string) {
+  const { data: ult } = await admin.from("temu_guia_zona").select("updated_at").eq("fecha", fecha).order("updated_at", { ascending: false }).limit(1);
+  const ultima = ult && ult[0] ? Date.parse(ult[0].updated_at) : 0;
+  const finDia = Date.parse(finUTC(fecha)) + 60 * 60_000;
+  if (fecha === hoyLocal() ? Date.now() - ultima < 15 * 60_000 : ultima > finDia) return 0;
+  const r = await cps("/Graphics/RutasGraficaBarrasTemuEmpresa", {
+    token, body: { ID_EMPRESA: idEmpresa, FECHA_INICIO: Date.parse(inicioUTC(fecha)), FECHA_FIN: Date.parse(finUTC(fecha)) },
+  });
+  const list: any[] = Array.isArray(r) ? r : Array.isArray(r?.DATA) ? r.DATA : [];
+  const rutas = [...new Set(list.filter((x) => Number(x?.TOTAL_PAQUETES) > 0).map((x) => String(x?.CODIGO ?? "")).filter(Boolean))];
+  const filas: any[] = [];
+  const cola = [...rutas];
+  const trabajador = async () => {
+    while (cola.length) {
+      const codigo = cola.shift()!;
+      const det = await cps("/Graphics/getReporteRutasDetalleTemuEmpresa", {
+        token, body: { CODIGO: codigo, ID_CLIENTE: "670", FECHA_INICIO: Date.parse(inicioUTC(fecha)), FECHA_FIN: Date.parse(finUTC(fecha)), TEMU: 1 },
+      });
+      const items: any[] = Array.isArray(det) ? det : Array.isArray(det?.DATA) ? det.DATA : [];
+      filas.push(...zonasGuias(items, codigo, fecha));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCIA, rutas.length) }, trabajador));
+  const ahora = new Date().toISOString();
+  for (let i = 0; i < filas.length; i += 500) {
+    const { error } = await admin.from("temu_guia_zona").upsert(filas.slice(i, i + 500).map((f) => ({ ...f, updated_at: ahora })), { onConflict: "guia" });
+    if (error) throw new Error(error.message);
+  }
+  return filas.length;
+}
+
 // ---------- Corrida completa ----------
 async function sincronizar(runId: string, desde: string, hasta: string) {
   const detalle: { piloto: string; envios: number; error?: string }[] = [];
@@ -217,6 +250,14 @@ async function sincronizar(runId: string, desde: string, hasta: string) {
         }
       } catch (e) {
         errorPend = [errorPend, "Pendientes por motorista: " + (e instanceof Error ? e.message : String(e))].filter(Boolean).join(" · ");
+      }
+    }
+
+    // Zona de cada paquete, día por día del rango (si falla, no tumba lo demás)
+    if (idEmpresa !== null) {
+      for (let f = desde; f <= hasta; f = sumarDias(f, 1)) {
+        try { await zonasDelDia(token, idEmpresa, f); }
+        catch (e) { errorPend = [errorPend, `Zonas del ${f}: ` + (e instanceof Error ? e.message : String(e))].filter(Boolean).join(" · "); break; }
       }
     }
 

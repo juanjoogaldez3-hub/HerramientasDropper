@@ -245,6 +245,15 @@
   .tip b{display:block;color:var(--muted);font-weight:600;margin-bottom:2px}
   .tip div{display:flex;justify-content:space-between;gap:14px} .tip span:last-child{font-weight:700}
   .heatwrap{overflow-x:auto}
+  .zr-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+  .zr-head .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .zr-head .seg button{font:inherit;font-size:.82rem;font-weight:600;border:0;background:#fff;color:var(--muted);padding:6px 12px;cursor:pointer}
+  .zr-head .seg button.on{background:var(--green-dk);color:#fff}
+  .zr-bar{display:flex;align-items:center;gap:8px;min-width:150px}
+  .zr-bar i{display:block;height:8px;border-radius:4px;background:#1F7A3D}
+  .zr-bar i.alto{background:#c0392b}
+  .zr-bar span{font-variant-numeric:tabular-nums;font-weight:600;font-size:.85rem}
+  #tbl-zr .sub{color:var(--muted);font-size:.78rem}
   .td-sec{margin:26px 0 12px;font-family:'Sora',sans-serif;font-size:1.05rem;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
   .td-sec .note{font-family:inherit;font-weight:500}
   .empty-in{padding:30px 10px;text-align:center;color:var(--muted);font-size:.9rem}
@@ -690,6 +699,17 @@
         <div class="chart" id="ch-rech-pil"></div>
       </div>
     </div>
+    <div class="card" style="margin-top:16px">
+      <div class="zr-head">
+        <h3 style="margin:0">Rechazos por zona</h3>
+        <div class="seg" id="zr-ver"><button data-v="zona" class="on">Por zona</button><button data-v="ruta">Por ruta</button></div>
+      </div>
+      <div class="note" id="zr-note">Qué tanto de lo que salió a cada zona regresó, en el período de arriba. La zona se saca de la dirección de CPS (la dirección no se guarda). En rojo, 15% o más.</div>
+      <div style="overflow-x:auto"><table class="hist" id="tbl-zr">
+        <thead><tr><th id="zr-col">Zona</th><th class="r">Salieron</th><th class="r">Entregados</th><th class="r">Rechazos</th><th>% rechazo</th><th>Motivo principal</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
   </section>
 
   <!-- BUSCAR GUÍA -->
@@ -898,6 +918,7 @@
       DP_PREV = prev.map(r => ({ ...r, entregados: Number(r.entregados), rechazos: Number(r.rechazos) }));
       MOT = mot.map(r => ({ ...r, cantidad: Number(r.cantidad) }));
       await cargarPend();
+      cargarZonas(desde, hasta);
       hideStatus();
       dibujar();
       if (document.querySelector('.tm-tab.show[data-t="cobro"]')) cargarCobro();
@@ -2219,6 +2240,43 @@
     $('#cfg-msg').textContent = 'Guardado.';
     dibujar();
   });
+
+  // ---------- Rechazos por zona ----------
+  let ZR = { rows: [], mot: [], err: null, ver: 'zona' };
+  async function cargarZonas(desde, hasta) {
+    try {
+      const [z, m] = await Promise.all([
+        todas(() => sb.from('temu_zona_dia').select('fecha,ruta,zona,entregados,rechazos').gte('fecha', desde).lte('fecha', hasta)),
+        todas(() => sb.from('temu_zona_motivos').select('ruta,zona,motivo,cantidad').gte('fecha', desde).lte('fecha', hasta)),
+      ]);
+      ZR.rows = z.map(r => ({ ...r, entregados: Number(r.entregados), rechazos: Number(r.rechazos) }));
+      ZR.mot = m.map(r => ({ ...r, cantidad: Number(r.cantidad) })); ZR.err = null;
+    } catch (e) { ZR.rows = []; ZR.mot = []; ZR.err = e.message || String(e); }
+    tablaZonas();
+  }
+  function tablaZonas() {
+    const tb = $('#tbl-zr tbody'); if (!tb) return;
+    const porRuta = ZR.ver === 'ruta';
+    $('#zr-col').textContent = porRuta ? 'Ruta' : 'Zona';
+    if (ZR.err) { tb.innerHTML = `<tr><td colspan="6" class="empty-in">Falta la actualización de la base de datos para ver las zonas (${esc(ZR.err)}).</td></tr>`; return; }
+    if (!ZR.rows.length) { tb.innerHTML = '<tr><td colspan="6" class="empty-in">Todavía no hay zonas guardadas en este período. Se empiezan a llenar con las próximas actualizaciones desde CPS.</td></tr>'; return; }
+    const key = r => porRuta ? r.ruta : r.zona, otra = r => porRuta ? r.zona : r.ruta;
+    const g = new Map();
+    for (const r of ZR.rows) { const k = key(r); const x = g.get(k) || { k, ent: 0, rech: 0, otras: new Map(), mot: new Map() }; x.ent += r.entregados; x.rech += r.rechazos; x.otras.set(otra(r), (x.otras.get(otra(r)) || 0) + r.entregados + r.rechazos); g.set(k, x); }
+    for (const m of ZR.mot) { const x = g.get(key(m)); if (x) x.mot.set(m.motivo, (x.mot.get(m.motivo) || 0) + m.cantidad); }
+    const L = [...g.values()].map(x => ({ ...x, tot: x.ent + x.rech, pct: x.ent + x.rech ? x.rech / (x.ent + x.rech) : 0 }))
+      .sort((a, b) => (a.k === '?') - (b.k === '?') || b.rech - a.rech || b.pct - a.pct);
+    const maxPct = Math.max(0.01, ...L.map(x => x.pct));
+    const nom = x => porRuta ? esc(x.k) : x.k === '?' ? 'Sin zona en la dirección' : 'Zona ' + esc(x.k);
+    const sub = x => { const o = [...x.otras.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => porRuta ? (k === '?' ? 'sin zona' : 'z' + k) : k); return o.slice(0, 4).join(', ') + (o.length > 4 ? '…' : ''); };
+    const T = L.reduce((a, x) => ({ tot: a.tot + x.tot, ent: a.ent + x.ent, rech: a.rech + x.rech }), { tot: 0, ent: 0, rech: 0 });
+    tb.innerHTML = L.map(x => { const top = [...x.mot.entries()].sort((a, b) => b[1] - a[1])[0];
+      return `<tr><td><b>${nom(x)}</b><div class="sub">${porRuta ? 'Zonas: ' : 'Rutas: '}${esc(sub(x))}</div></td><td class="r num">${N(x.tot)}</td><td class="r num">${N(x.ent)}</td><td class="r num">${N(x.rech)}</td>
+        <td><div class="zr-bar"><i class="${x.pct >= 0.15 ? 'alto' : ''}" style="width:${Math.max(2, Math.round(x.pct / maxPct * 110))}px"></i><span style="${x.pct >= 0.15 ? 'color:#c0392b' : ''}">${P(x.pct, 1)}</span></div></td>
+        <td class="sub">${top ? esc(top[0]) + ' (' + N(top[1]) + ')' : '—'}</td></tr>`; }).join('')
+      + `<tr><td><b>Total</b></td><td class="r num"><b>${N(T.tot)}</b></td><td class="r num"><b>${N(T.ent)}</b></td><td class="r num"><b>${N(T.rech)}</b></td><td><b>${P(T.tot ? T.rech / T.tot : 0, 1)}</b></td><td></td></tr>`;
+  }
+  $$('#zr-ver button').forEach(b => b.addEventListener('click', () => { ZR.ver = b.dataset.v; $$('#zr-ver button').forEach(x => x.classList.toggle('on', x === b)); tablaZonas(); }));
 
   // ---------- Tendencias y horas pico ----------
   let TD = null, HP = { key: '', rows: [] };
