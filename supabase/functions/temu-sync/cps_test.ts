@@ -1,5 +1,5 @@
 // Pruebas de la conversión de envíos de CPS.  Correr con:  deno test supabase/functions/temu-sync/cps_test.ts
-import { aFila, contarZonas, contarZonasPendientes, limpiarNombre, finUTC, inicioUTC, md5hex, sumarDias, unicos, zonaDe } from "./cps.ts";
+import { aFila, eventos, contarZonas, contarZonasPendientes, limpiarNombre, finUTC, inicioUTC, md5hex, sumarDias, unicos, zonaDe } from "./cps.ts";
 
 function igual(a: unknown, b: unknown, msg: string) {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg}: esperaba ${JSON.stringify(b)}, salió ${JSON.stringify(a)}`);
@@ -100,4 +100,19 @@ Deno.test("lo que viene mañana por ruta y zona", () => {
 Deno.test("nombre sin el Dropper que agrega CPS", () => {
   igual(limpiarNombre("Carlos Zacarias Dropper"), "Carlos Zacarias", "dropper");
   igual(limpiarNombre("Fredy  Alonzo "), "Fredy Alonzo", "espacios");
+});
+
+Deno.test("guarda cada intento: rechazo y después entrega", () => {
+  const ev = eventos(entregadoTrasRechazo, piloto);
+  igual(ev.map((e) => e.tipo), ["rechazo", "entregado"], "tipos");
+  igual(ev[0].motivo, "NO HAY PASO", "motivo del rechazo");
+  igual(ev[0].fecha, "2026-10-27", "fecha local del rechazo");
+  igual(ev[1].motivo, null, "la entrega no lleva motivo");
+  igual(ev[1].tipo_pago, "NO APLICA", "tipo de pago sin paréntesis vacíos");
+});
+
+Deno.test("sin lista de intentos usa el estado final", () => {
+  const ev = eventos({ ...soloRechazo, LIST_PAGO_RECHAZO: [] }, piloto);
+  igual(ev.length, 1, "un evento");
+  igual(ev[0].tipo, "rechazo", "tipo");
 });

@@ -228,9 +228,17 @@ async function pruebaEntrega(token: string, idEnvio: number, guia: string) {
   // Teléfonos del destinatario (de la dirección de entrega)
   const dir = d.DIRECCION_DESTINO ?? {};
   const telefonos = [...new Set([dir.TELEFONO, dir.CELULAR].map((t: unknown) => String(t ?? "").trim()).filter((t: string) => /\d{4}/.test(t)))];
+  // Todo lo que le pasó al envío en CPS (registrado, bodega, asignado a ruta, salida, entregas, rechazos…)
+  const tracking = (Array.isArray(d.LIST_TRACKING) ? d.LIST_TRACKING : []).map((t: any) => ({
+    momento: isoCps(t?.FECHA_REGISTRO),
+    estado: String(t?.ESTADO_ENVIO_TRACKING ?? "").trim() || null,
+    evento: String(t?.EVENTO ?? "").replace(/\s+/g, " ").trim() || null,
+    usuario: String(t?.USERNAME ?? "").trim() || null,
+  })).filter((t: any) => t.momento);
   return {
     recepcionado_por: quien || null,
     telefonos,
+    tracking,
     fecha: isoCps(pago?.FECHA_REGISTRO),
     fotos,
     lat: Number.isFinite(lat) && lat !== 0 ? lat : null,
