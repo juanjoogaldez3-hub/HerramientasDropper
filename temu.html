@@ -2299,11 +2299,13 @@
       if (!guia) { box.innerHTML = '<div class="bg-ahora warn">Escribí una guía o un número de envío.</div>'; return; }
       const { data: idE } = await sb.from('temu_envios').select('id_envio').eq('guia', guia).not('id_envio', 'is', null).limit(1);
       const idEnvio = idE && idE.length ? idE[0].id_envio : null;
-      const [hist, movs, cps] = await Promise.all([
+      const [hist, movs, cps, evq] = await Promise.all([
         sb.from('temu_envios').select('fecha,registrado_at,correlativo,piloto_id,piloto,estado,motivo,tamano,id_envio').eq('guia', guia).order('registrado_at'),
         sb.from('temu_movimientos').select('created_at,hecho_por,piloto_origen,piloto_destino,ruta_destino,motivo,ok,mensaje').eq('wrhs', guia).order('created_at'),
         sb.functions.invoke('temu-mover', { body: { accion: 'buscar', guia, id_envio: idEnvio } }),
+        sb.from('temu_eventos').select('tipo,momento,fecha,piloto_id,piloto,motivo,tipo_pago').eq('guia', guia).order('momento'),
       ]);
+      const EV = evq.error ? [] : (evq.data || []);
       const H = (hist.data || []), M = (movs.data || []), C = cps.data || {};
       const nomR = r => persona(r.piloto) || ((window.__tiposHoy && window.__tiposHoy.get(r.piloto_id)) || {}).nombre || '';
       const c = C.cps, pend = C.pendiente, ent = C.entrega;
@@ -2326,16 +2328,27 @@
         ${(c && c.recibe) || (pend && pend.recibe) ? `<div><span>Destinatario</span><b>${esc((c && c.recibe) || pend.recibe)}</b></div>` : ''}
         ${c ? `<div><span>Motorista en CPS</span><b>${esc(c.piloto || '—')}</b></div><div><span>Ruta en CPS</span><b>${esc(c.ruta || '—')}</b></div>` : ''}
         ${ultimo && ultimo.tamano ? `<div><span>Tamaño</span><b>${esc(ultimo.tamano)}</b></div>` : ''}
+        ${EV.length ? `<div><span>Intentos de entrega</span><b>${N(EV.length)}${EV.filter(e => e.tipo === 'rechazo').length ? ' · ' + N(EV.filter(e => e.tipo === 'rechazo').length) + ' rechazo' + (EV.filter(e => e.tipo === 'rechazo').length > 1 ? 's' : '') : ''}</b></div>` : ''}
         ${ent && ent.recepcionado_por ? `<div><span>Recepcionado por</span><b>${esc(ent.recepcionado_por)}</b></div>` : ''}
         ${ent && (ent.telefonos || []).length ? `<div><span>Teléfono</span><b>${telLinks(ent.telefonos)}</b></div>` : ''}</div>
         ${ent && (ent.fotos.length || ent.lat != null) ? `<div class="bg-prueba">${ent.fotos.map((u, i) => `<a href="${esc(u)}" class="foto-ver" data-grupo="${esc(guia)}" data-titulo="Guía ${esc(guia)}">📷 Foto de entrega${ent.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}${ent.lat != null ? `<a href="https://www.google.com/maps?q=${ent.lat},${ent.lng}" target="_blank" rel="noopener">📍 Dónde se entregó</a>` : ''}</div>` : ''}</div>`;
       // Historial
-      const ev = H.map(r => ({ t: r.registrado_at, txt: (r.estado === 'entregado' ? '<b class="good" style="color:var(--green)">Entregado</b>' : r.estado === 'rechazo' ? '<b style="color:#c0392b">Rechazado</b>' : 'Registrado') + ' · ' + esc(nomR(r)) + (r.motivo ? ' · ' + esc(cap(r.motivo)) : '') }))
+      const intentos = EV.length ? EV.map(e => ({ t: e.momento, txt: (e.tipo === 'entregado' ? '<b class="good" style="color:var(--green)">Entregado</b>' : '<b style="color:#c0392b">Rechazado</b>') + ' · ' + esc(persona(e.piloto) || e.piloto || '') + (e.motivo ? ' · ' + esc(cap(e.motivo)) : '') + (e.tipo_pago && !/no aplica/i.test(e.tipo_pago) ? ' · ' + esc(e.tipo_pago) : '') }))
+        : null;
+      const ev = (intentos || H.map(r => ({ t: r.registrado_at, txt: (r.estado === 'entregado' ? '<b class="good" style="color:var(--green)">Entregado</b>' : r.estado === 'rechazo' ? '<b style="color:#c0392b">Rechazado</b>' : 'Registrado') + ' · ' + esc(nomR(r)) + (r.motivo ? ' · ' + esc(cap(r.motivo)) : '') })))
         .concat(M.map(m => ({ t: m.created_at, txt: (m.ok ? '<b>Movido</b>' : '<b>Intento de mover</b>') + ' de ' + esc(m.piloto_origen || '—') + ' a ' + esc(m.piloto_destino || '—') + (m.motivo ? ' · “' + esc(m.motivo) + '”' : '') + (m.hecho_por ? ' · por ' + esc(m.hecho_por) : '') + (m.ok ? '' : ' · ' + esc(m.mensaje || '')) })))
         .sort((a, b) => a.t < b.t ? -1 : 1);
       html += `<div><h3 style="font-size:.95rem;margin:0 0 6px">Historial</h3>` + (ev.length
         ? '<div class="tablebox"><table class="hist"><tbody>' + ev.map(e => `<tr><td style="white-space:nowrap">${esc(cuando(e.t))}</td><td>${e.txt}</td></tr>`).join('') + '</tbody></table></div>'
         : '<div class="note">No tenemos entregas ni rechazos de este paquete en lo que hemos traído de CPS.</div>') + '</div>';
+      const TR = (ent && ent.tracking) || [];
+      if (TR.length) {
+        html += `<div style="margin-top:14px"><h3 style="font-size:.95rem;margin:0 0 2px">Todo lo que pasó en CPS</h3><div class="note" style="margin:0 0 6px">Cada cambio de estado del envío, como lo registra CPS (${N(TR.length)}).</div>`
+          + '<div class="tablebox"><table class="hist"><tbody>' + TR.slice().sort((a, b) => a.momento < b.momento ? -1 : 1).map(t => {
+            const col = /entregad/i.test(t.estado || '') ? 'var(--green)' : /rechaz|devuel|no entreg/i.test((t.estado || '') + ' ' + (t.evento || '')) ? '#c0392b' : 'inherit';
+            return `<tr><td style="white-space:nowrap">${esc(cuando(t.momento))}</td><td><b style="color:${col}">${esc(t.estado || '—')}</b>${t.evento ? '<div style="font-size:.8rem;color:var(--muted)">' + esc(t.evento) + '</div>' : ''}${t.usuario ? '<div style="font-size:.74rem;color:var(--muted)">' + esc(t.usuario) + '</div>' : ''}</td></tr>`;
+          }).join('') + '</tbody></table></div></div>';
+      }
       box.innerHTML = html;
     } catch (e) {
       console.error(e);

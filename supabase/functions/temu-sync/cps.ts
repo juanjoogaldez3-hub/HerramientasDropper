@@ -75,6 +75,36 @@ export function aFila(x: any, piloto: Piloto) {
   };
 }
 
+// Cada intento del paquete (rechazos y la entrega), sacado de LIST_PAGO_RECHAZO.
+// La fila de temu_envios guarda solo el estado final; esto guarda todos los intentos.
+export function eventos(x: any, piloto: Piloto) {
+  if (typeof x?.ID_ENVIO_DETALLE !== "number") return [];
+  const lista: any[] = Array.isArray(x?.LIST_PAGO_RECHAZO) ? x.LIST_PAGO_RECHAZO : [];
+  const base = {
+    id_envio_detalle: x.ID_ENVIO_DETALLE,
+    guia: x?.IDENTIFICADOR_DETALLE != null ? String(x.IDENTIFICADOR_DETALLE) : null,
+    correlativo: x?.CORRELATIVO ?? null,
+    piloto_id: piloto.id,
+    piloto: limpiarNombre(x?.NOMBRE_COMPLETO || piloto.nombre || ""),
+  };
+  const out: any[] = [];
+  for (const it of lista) {
+    const pago = parseCps(it?.FECHA_REGISTRO_PAGO), rech = parseCps(it?.FECHA_REGISTRO_RECHAZO);
+    const d = pago ?? rech;
+    if (!d) continue;
+    const tipo = pago ? "entregado" : "rechazo";
+    const motivo = tipo === "rechazo" ? String(it?.MOTIVO ?? "").trim() || null : null;
+    const pagoTxt = String(it?.TIPO_PAGO ?? "").replace(/\(\s*\)/g, "").trim();
+    out.push({ ...base, tipo, momento: d.toISOString(), fecha: fechaLocal(d), motivo, tipo_pago: tipo === "entregado" && pagoTxt ? pagoTxt : null });
+  }
+  // Sin lista: al menos el estado final que trae la fila
+  if (!out.length) {
+    const f = aFila(x, piloto);
+    if (f && f.estado !== "otro") out.push({ ...base, tipo: f.estado, momento: f.registrado_at, fecha: f.fecha, motivo: f.motivo, tipo_pago: null });
+  }
+  const vistos = new Set<string>();
+  return out.filter((e) => { const k = e.tipo + "|" + e.momento; if (vistos.has(k)) return false; vistos.add(k); return true; });
+}
 
 // CPS a veces repite el mismo paquete en la lista de un piloto (por ejemplo, rechazado un día
 // y entregado otro). Se queda una sola fila: entregado gana a rechazo, y si empatan, la más reciente.

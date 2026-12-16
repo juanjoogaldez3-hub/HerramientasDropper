@@ -15,7 +15,7 @@
 // la página consulta temu_sync_runs para saber cuándo terminó.
 // ============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { aFila, contarZonasPendientes, zonasGuias, limpiarNombre, unicos, DAY, md5hex, esFecha, finUTC, hoyLocal, inicioUTC, sumarDias, type Piloto } from "./cps.ts";
+import { aFila, eventos, contarZonasPendientes, zonasGuias, limpiarNombre, unicos, DAY, md5hex, esFecha, finUTC, hoyLocal, inicioUTC, sumarDias, type Piloto } from "./cps.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -91,7 +91,8 @@ async function enviosPiloto(token: string, piloto: Piloto, desde: string, hasta:
   });
   if (r?.STATUS !== undefined && r?.MSM && r.MSM !== "OK") throw new Error(`CPS: ${r.MSM}`);
   const data: any[] = Array.isArray(r?.DATA) ? r.DATA : [];
-  return unicos(data.map((x) => aFila(x, piloto)).filter((f): f is NonNullable<ReturnType<typeof aFila>> => f !== null));
+  const filas = unicos(data.map((x) => aFila(x, piloto)).filter((f): f is NonNullable<ReturnType<typeof aFila>> => f !== null));
+  return { filas, eventos: data.flatMap((x) => eventos(x, piloto)) };
 }
 
 async function pendientesCps(token: string, idEmpresa: number) {
@@ -189,10 +190,15 @@ async function sincronizar(runId: string, desde: string, hasta: string) {
       while (cola.length) {
         const p = cola.shift()!;
         try {
-          const filas = await enviosPiloto(token, p, desde, hasta);
+          const { filas, eventos: evs } = await enviosPiloto(token, p, desde, hasta);
           for (let i = 0; i < filas.length; i += 500) {
             const { error } = await admin.from("temu_envios").upsert(filas.slice(i, i + 500), { onConflict: "id_envio_detalle,piloto_id" });
             if (error) throw new Error(error.message);
+          }
+          // Cada intento (historial). Si la tabla todavía no existe, no frena lo demás.
+          for (let i = 0; i < evs.length; i += 500) {
+            const { error } = await admin.from("temu_eventos").upsert(evs.slice(i, i + 500), { onConflict: "id_envio_detalle,tipo,momento", ignoreDuplicates: true });
+            if (error) { console.error("temu_eventos:", error.message); break; }
           }
           total += filas.length;
           // El nombre que usa CPS en los envíos es el que se muestra en el tablero.
