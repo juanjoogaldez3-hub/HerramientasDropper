@@ -118,6 +118,13 @@
   .pk-est.bod{background:#eceeed;color:#4f5a55}.pk-est.lleg{background:#e8f1fa;color:#2f5f8a}
   .pk-est.amb{background:#fff0e0;color:#a3520a}.pk-est.okc{background:#e6f4ea;color:var(--green-dk)}.pk-est.warn{background:#fdecea;color:#a3261a}
   .pk-rec{font-size:.84rem;margin-top:4px;color:var(--muted)}.pk-rec b{color:var(--ink);font-weight:600}
+  .pk-act{font-size:.76rem;color:var(--muted);margin-top:3px}.pk-act b{color:var(--ink);font-weight:600}
+  .pk-int{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;font-size:.75rem}
+  .pk-int span{border-radius:7px;padding:2px 7px;background:var(--grey)}
+  .pk-int .n{background:none;padding-left:0;font-weight:700;color:var(--ink)}
+  .pk-int .r{background:#fdecea;color:#a3261a}.pk-int .e{background:#e6f4ea;color:var(--green-dk)}
+  .pk-prueba{font-size:.8rem;margin-top:5px}.pk-prueba:empty{display:none}.pk-prueba b{font-weight:600}
+  .pk-prueba a{color:var(--green-dk);font-weight:700;text-decoration:none}.pk-prueba .cargando{color:var(--muted)}
   .pk-hrs{font-size:.78rem;color:var(--muted);margin-top:4px}.pk-hrs b{color:var(--ink);font-weight:700}.pk-hrs span{margin:0 3px;color:#b9c6bd}
   .pk-dir{font-size:.86rem;margin:5px 0 2px;line-height:1.35;word-break:break-word}
   .pk-map a{color:var(--green-dk);font-weight:700;text-decoration:none}
@@ -1141,12 +1148,26 @@
       const guias = (data.paquetes || []).map(p => p.guia);
       const fin = new Map();
       for (let i = 0; i < guias.length; i += 200) {
-        const { data: f } = await sb.from('temu_envios').select('guia,estado,registrado_at').in('guia', guias.slice(i, i + 200)).gte('fecha', hoyGT()).in('estado', ['entregado', 'rechazo']);
+        const { data: f } = await sb.from('temu_envios').select('guia,estado,registrado_at,id_envio').in('guia', guias.slice(i, i + 200)).gte('fecha', hoyGT()).in('estado', ['entregado', 'rechazo']);
         for (const r of f || []) { const a = fin.get(r.guia); if (!a || r.registrado_at > a.registrado_at) fin.set(r.guia, r); }
       }
-      for (const p of data.paquetes || []) { const f = fin.get(p.guia); if (f) p.hora_fin = f.registrado_at; }
-      PKS = { ...data, porRuta: !!q.ruta && !q.manana, manana: !!q.manana, hora: new Date().toISOString() };
+      // Cada intento guardado (rechazos y entrega) de esos paquetes
+      const evs = new Map();
+      for (let i = 0; i < guias.length; i += 200) {
+        const { data: e } = await sb.from('temu_eventos').select('guia,tipo,momento,motivo,piloto').in('guia', guias.slice(i, i + 200)).order('momento');
+        for (const r of e || []) { if (!evs.has(r.guia)) evs.set(r.guia, []); evs.get(r.guia).push(r); }
+      }
+      for (const p of data.paquetes || []) {
+        const f = fin.get(p.guia); if (f) { p.hora_fin = f.registrado_at; p.id_envio = f.id_envio; }
+        p.intentos = evs.get(p.guia) || [];
+        const ult = p.intentos.length ? p.intentos[p.intentos.length - 1].momento : null;
+        p.act = [p.hora_fin, ult, p.salio, p.desde].filter(Boolean).sort().pop() || null;
+      }
+      // Lo último que se movió va primero
+      (data.paquetes || []).sort((a, b) => (b.act || '').localeCompare(a.act || ''));
+      PKS = { ...data, porRuta: !!q.ruta && !q.manana, manana: !!q.manana, hora: new Date().toISOString(), rec: new Map() };
       dibujarPaquetes();
+      cargarRecepcionPk(PKS);
     } catch (e) {
       $('#pk-sub').textContent = '';
       $('#pk-lista').innerHTML = '<div class="bg-ahora bad">No se pudo traer de CPS: ' + esc(e.message || String(e)) + '</div>';
@@ -1158,7 +1179,7 @@
     const n = k => L.filter(p => k === 'todos' ? true : k === 'fuera' ? p.zona_ok === false : p.estado === k).length;
     const fuera = n('fuera');
     const hoyN = L.filter(p => p.estado !== 'bodega').length;
-    const horaTxt = ' · datos de CPS de las ' + relojGT(d.hora);
+    const horaTxt = ' · lo último que se movió primero · datos de CPS de las ' + relojGT(d.hora);
     $('#pk-sub').textContent = (d.manana ? N(L.length) + ' paquetes llegan mañana · ' + (d.rutas || []).join(', ') + (fuera ? ' · ' + N(fuera) + ' de otra zona' : '')
       : N(hoyN) + ' paquetes hoy · ' + (d.rutas || []).join(', ') + (n('bodega') ? ' · ' + N(n('bodega')) + ' en bodega' : '') + (fuera ? ' · ' + N(fuera) + ' de otra zona' : '')) + horaTxt;
     const fs = d.manana ? [['todos', 'Todos']].concat(fuera ? [['fuera', 'Otra zona']] : [])
@@ -1171,13 +1192,53 @@
       const mapa = p.direccion ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.direccion)}" target="_blank" rel="noopener">Mapa</a>` : '';
       return `<div class="pk ${p.zona_ok === false ? 'pk-fuera' : ''}">
         <div class="pk-top"><b>${esc(p.guia)}</b><span class="pk-env">${esc(p.correlativo || '')}</span><span class="pk-est ${cl}">${et}</span></div>
+        ${p.act ? `<div class="pk-act">Última actualización <b>${esc(cuando(p.act))}</b> ${haceMin(p.act) < 1440 ? ' (' + esc(haceTxt(haceMin(p.act))) + ')' : ''}</div>` : ''}
         ${p.recibe ? `<div class="pk-rec">Para: <b>${esc(p.recibe)}</b></div>` : ''}
         ${horasPk(p)}
+        ${intentosPk(p)}
+        <div class="pk-prueba" data-g="${esc(p.guia)}">${pruebaPk(p, d)}</div>
         <div class="pk-dir">${esc(p.direccion || 'Sin dirección en CPS')}</div>
         <div class="zonas">${zona}<span>${esc(p.ruta)}</span>${d.porRuta && p.piloto ? `<span>${esc(p.piloto)}</span>` : ''}${p.motivo ? `<span>${esc(cap(p.motivo))}</span>` : ''}${mapa ? `<span class="pk-map">${mapa}</span>` : ''}</div>
       </div>`;
     }).join('') : '<div class="note">No hay paquetes en este filtro.</div>';
     if (d.sin_consultar) $('#pk-lista').insertAdjacentHTML('beforeend', `<div class="note">${N(d.sin_consultar)} paquete(s) de esas rutas no se pudieron consultar en CPS y no aparecen.</div>`);
+  }
+  // Intentos guardados del paquete: "2 intentos · Rechazado 10:15 (No hay paso) › Entregado 14:02"
+  function intentosPk(p) {
+    const L = p.intentos || [];
+    if (!L.length || (L.length === 1 && L[0].tipo === 'entregado')) return '';
+    const nR = L.filter(e => e.tipo === 'rechazo').length;
+    return `<div class="pk-int"><span class="n">${L.length} intento${L.length > 1 ? 's' : ''}${nR ? ' · ' + nR + ' rechazo' + (nR > 1 ? 's' : '') : ''}</span>`
+      + L.map(e => `<span class="${e.tipo === 'rechazo' ? 'r' : 'e'}">${e.tipo === 'rechazo' ? 'Rechazado' : 'Entregado'} ${esc(cuando(e.momento))}${e.piloto ? ' · ' + esc(e.piloto) : ''}${e.motivo ? ' · ' + esc(cap(e.motivo)) : ''}</span>`).join('') + '</div>';
+  }
+  // Quién recibió, teléfono y fotos (se piden a CPS en el momento; no se guardan)
+  function pruebaPk(p, d) {
+    if (!p.id_envio || (p.estado !== 'entregado' && p.estado !== 'rechazado')) return '';
+    const r = d.rec.get(p.guia);
+    if (!r) return '<span class="cargando">Buscando quién recibió en CPS…</span>';
+    if (!r.ok) return '<span class="cargando">CPS no devolvió la prueba de entrega.</span>';
+    const fotos = (r.fotos || []).map((u, i) => `<a href="${esc(u)}" class="foto-ver" data-grupo="pk-${esc(p.guia)}" data-titulo="Guía ${esc(p.guia)}" target="_blank" rel="noopener">📷 foto${r.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join(' ');
+    const partes = [];
+    if (r.recepcionado_por) partes.push('Recibió: <b>' + esc(r.recepcionado_por) + '</b>');
+    if ((r.telefonos || []).length) partes.push('📞 ' + telLinks(r.telefonos));
+    if (fotos) partes.push(fotos);
+    return partes.join(' · ');
+  }
+  async function cargarRecepcionPk(d) {
+    const L = (d.paquetes || []).filter(p => p.id_envio && (p.estado === 'entregado' || p.estado === 'rechazado'));
+    for (let i = 0; i < L.length; i += 60) {
+      if (PKS !== d) return;
+      const parte = L.slice(i, i + 60);
+      let res = [];
+      try {
+        const { data, error } = await sb.functions.invoke('temu-mover', { body: { accion: 'recepcion', envios: parte.map(p => ({ id_envio: p.id_envio, guia: p.guia })) } });
+        if (!error && data && !data.error) res = data.resultados || [];
+      } catch { /* se marca como no devuelto */ }
+      const porG = new Map(res.map(r => [r.guia, r]));
+      for (const p of parte) d.rec.set(p.guia, porG.get(p.guia) || { ok: false });
+      if (PKS !== d) return;
+      for (const p of parte) { const el = document.querySelector(`#pk-lista .pk-prueba[data-g="${CSS.escape(p.guia)}"]`); if (el) el.innerHTML = pruebaPk(p, d); }
+    }
   }
   // Línea de horas del paquete: salió en ruta → entregado / rechazado
   function horasPk(p) {
