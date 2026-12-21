@@ -385,6 +385,7 @@
     <div class="presets solo-periodo" id="presets">
       <button data-p="semana">Esta semana</button>
       <button data-p="pasada">Semana pasada</button>
+      <button data-p="estaq">Esta quincena</button>
       <button data-p="quincena">Quincena anterior</button>
       <button data-p="mes">Este mes</button>
       <button data-p="mesant">Mes anterior</button>
@@ -889,6 +890,7 @@
     const mesAnt = addDays(h.slice(0, 8) + '01', -1);                                       // último día del mes pasado
     if (p === 'mesant') return [mesAnt.slice(0, 8) + '01', mesAnt];
     // Quincenas: del 1 al 15 y del 16 al fin de mes
+    if (p === 'estaq') return [h.slice(0, 8) + (Number(h.slice(8, 10)) <= 15 ? '01' : '16'), h];
     if (p === 'quincena') return Number(h.slice(8, 10)) <= 15 ? [mesAnt.slice(0, 8) + '16', finMes(mesAnt)] : [h.slice(0, 8) + '01', h.slice(0, 8) + '15'];
     return [addDays(h, -29), h];
   }
