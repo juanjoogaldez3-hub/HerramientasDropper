@@ -118,6 +118,7 @@
   .pk-est.bod{background:#eceeed;color:#4f5a55}.pk-est.lleg{background:#e8f1fa;color:#2f5f8a}
   .pk-est.amb{background:#fff0e0;color:#a3520a}.pk-est.okc{background:#e6f4ea;color:var(--green-dk)}.pk-est.warn{background:#fdecea;color:#a3261a}
   .pk-rec{font-size:.84rem;margin-top:4px;color:var(--muted)}.pk-rec b{color:var(--ink);font-weight:600}
+  .bg-kv .bg-dir{grid-column:1/-1}.bg-dir b{font-weight:600}.bg-dir a{margin-left:6px;font-size:.8rem;font-weight:700;color:var(--green-dk);text-decoration:none;white-space:nowrap}
   .pk-act{font-size:.76rem;color:var(--muted);margin-top:3px}.pk-act b{color:var(--ink);font-weight:600}
   .pk-int{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;font-size:.75rem}
   .pk-int span{border-radius:7px;padding:2px 7px;background:var(--grey)}
@@ -2393,7 +2394,8 @@
         ${ultimo && ultimo.tamano ? `<div><span>Tamaño</span><b>${esc(ultimo.tamano)}</b></div>` : ''}
         ${EV.length ? `<div><span>Intentos de entrega</span><b>${N(EV.length)}${EV.filter(e => e.tipo === 'rechazo').length ? ' · ' + N(EV.filter(e => e.tipo === 'rechazo').length) + ' rechazo' + (EV.filter(e => e.tipo === 'rechazo').length > 1 ? 's' : '') : ''}</b></div>` : ''}
         ${ent && ent.recepcionado_por ? `<div><span>Recepcionado por</span><b>${esc(ent.recepcionado_por)}</b></div>` : ''}
-        ${ent && (ent.telefonos || []).length ? `<div><span>Teléfono</span><b>${telLinks(ent.telefonos)}</b></div>` : ''}</div>
+        ${ent && (ent.telefonos || []).length ? `<div><span>Teléfono</span><b>${telLinks(ent.telefonos)}</b></div>` : ''}
+        ${(ent && ent.direccion) || (c && c.direccion) ? `<div class="bg-dir"><span>Dirección</span><b>${esc((ent && ent.direccion) || c.direccion)}</b> <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((ent && ent.direccion) || c.direccion)}" target="_blank" rel="noopener">Ver en mapa</a></div>` : ''}</div>
         ${ent && (ent.fotos.length || ent.lat != null) ? `<div class="bg-prueba">${ent.fotos.map((u, i) => `<a href="${esc(u)}" class="foto-ver" data-grupo="${esc(guia)}" data-titulo="Guía ${esc(guia)}">📷 Foto de entrega${ent.fotos.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}${ent.lat != null ? `<a href="https://www.google.com/maps?q=${ent.lat},${ent.lng}" target="_blank" rel="noopener">📍 Dónde se entregó</a>` : ''}</div>` : ''}</div>`;
       // Historial
       const intentos = EV.length ? EV.map(e => ({ t: e.momento, txt: (e.tipo === 'entregado' ? '<b class="good" style="color:var(--green)">Entregado</b>' : '<b style="color:#c0392b">Rechazado</b>') + ' · ' + esc(persona(e.piloto) || e.piloto || '') + (e.motivo ? ' · ' + esc(cap(e.motivo)) : '') + (e.tipo_pago && !/no aplica/i.test(e.tipo_pago) ? ' · ' + esc(e.tipo_pago) : '') }))
