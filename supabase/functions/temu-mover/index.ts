@@ -237,6 +237,7 @@ async function pruebaEntrega(token: string, idEnvio: number, guia: string) {
   })).filter((t: any) => t.momento);
   return {
     recepcionado_por: quien || null,
+    direccion: String(dir.DIRECCION ?? "").replace(/\s+/g, " ").trim() || null,
     telefonos,
     tracking,
     fecha: isoCps(pago?.FECHA_REGISTRO),
