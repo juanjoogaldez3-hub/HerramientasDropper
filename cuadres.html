@@ -115,6 +115,12 @@
   .link.cli-nom{font-size:inherit;font-weight:700;color:var(--green-dk);text-align:left;text-decoration:none}.link.cli-nom:hover{text-decoration:underline}
   #mc-res .grn{color:var(--green-dk)}
   .neg{color:#b42318}
+  #mc-env tr.grp td{background:#eef3ef;font-weight:700;font-size:.8rem;padding:6px 10px}
+  #mc-env tr.grp td span{font-weight:500;color:var(--muted);margin-left:6px}
+  #mc-env td.gu{white-space:nowrap}
+  .modal.mc-w{width:min(1240px,100%)}
+  @media(min-width:821px){ .mb.mc-g{grid-template-columns:2.4fr 1fr} }
+  #mc-env td,#mc-env th{padding:7px 8px}
   .guias{width:100%;box-sizing:border-box;font:.82rem/1.4 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:10px;padding:8px;resize:vertical;word-break:break-all;background:#fafcfa}
   .chip{font-size:.76rem;border:1px solid var(--line);border-radius:20px;padding:4px 10px;background:#fff}
   .chip b{font-family:'Sora',sans-serif}
@@ -343,9 +349,9 @@
 
 <!-- modal: detalle de envíos de un cliente -->
 <div class="mback" id="mc">
-  <div class="modal">
+  <div class="modal mc-w">
     <div class="mh"><h3 id="mc-t"></h3><span class="sp"></span><button class="close" data-close>×</button></div>
-    <div class="mb">
+    <div class="mb mc-g">
       <div class="col">
         <h4>Envíos entregados</h4>
         <p class="help" id="mc-sub" style="margin:-4px 0 8px"></p>
@@ -353,9 +359,12 @@
         <p class="help" style="margin-top:10px">Los de efectivo y transferencia a Dropper van primero (en verde): son los que se le depositan. Los envíos en rojo son los que se le descuentan.</p>
       </div>
       <div class="col"><h4>Resumen</h4><div id="mc-res"></div>
-        <h4 style="margin-top:18px">Números de guía</h4>
-        <textarea id="mc-guias" class="guias" readonly rows="4"></textarea>
-        <button class="btn btn-ghost bsm" id="mc-copy" style="margin-top:8px">Copiar guías</button>
+        <h4 style="margin-top:18px">Guías que se le pagan <span class="mut" style="text-transform:none;letter-spacing:0;font-weight:500">(efectivo y transferencia a Dropper)</span></h4>
+        <textarea id="mc-guias-p" class="guias" readonly rows="3"></textarea>
+        <button class="btn btn-ghost bsm mc-cp" data-src="mc-guias-p" style="margin-top:8px">Copiar</button>
+        <h4 style="margin-top:18px">Todas las guías</h4>
+        <textarea id="mc-guias" class="guias" readonly rows="3"></textarea>
+        <button class="btn btn-ghost bsm mc-cp" data-src="mc-guias" style="margin-top:8px">Copiar</button>
       </div>
     </div>
   </div>
@@ -690,10 +699,15 @@ function abrirDetCli(c){
   $('#mc-t').textContent=`${c.cliente} · ${fmtDia(c.fecha)}`;
   $('#mc-sub').textContent=(c.cliente!==c.cliente_ruta?c.cliente_ruta+' · ':'')+(c.descuenta_envios?'A este cliente se le descuentan los envíos':'A este cliente no se le descuentan los envíos');
   const ef=x=>/efectivo|transferencia/i.test(x.p);
-  const L=[...det].sort((a,b)=>(ef(b)-ef(a))||(+(b.e>0)-+(a.e>0))||String(a.g||a.o).localeCompare(String(b.g||b.o)));
+  // Agrupados por método de pago: efectivo, transferencia a Dropper, tarjeta, link, sin cobro y otros
+  const rango=x=>{ const t=norm(x.p); return t==='efectivo'?0:/transferencia/.test(t)?1:/tarjeta/.test(t)?2:/link/.test(t)?3:/sin cobro/.test(t)?5:4; };
+  const L=[...det].sort((a,b)=>rango(a)-rango(b)||String(a.p).localeCompare(String(b.p))||String(a.g||a.o).localeCompare(String(b.g||b.o)));
+  const grp={}; L.forEach(x=>{ const k=x.p||'—'; (grp[k]=grp[k]||{n:0,q:0}); grp[k].n++; grp[k].q+=(+x.t||0); });
+  let prev=null;
   $('#mc-env').innerHTML=L.length?L.map(x=>{
+    const k=x.p||'—', cab=k!==prev?`<tr class="grp"><td colspan="6">${esc(k)} <span>${grp[k].n} envío${grp[k].n>1?'s':''} · ${Q(grp[k].q)}</span></td></tr>`:''; prev=k;
     const desc=c.descuenta_envios&&x.e>0;
-    return `<tr class="${ef(x)?'ef':''}"><td>${esc(x.g||'—')}<span class="sm">${esc(x.o||'')}</span></td><td>${esc(x.mo)}</td><td>${esc(x.p)}</td><td class="num">${Q(x.t)}</td>
+    return cab+`<tr class="${ef(x)?'ef':''}"><td class="gu">${esc(x.g||'—')}<span class="sm">${esc(x.o||'')}</span></td><td>${esc(x.mo)}</td><td>${esc(x.p)}</td><td class="num">${Q(x.t)}</td>
       <td class="num">${x.dest?'<span class="mut" title="Lo pagó el destinatario: es de Dropper">Destinatario</span>':x.e?(desc?`<b class="neg">− ${Q(x.e)}</b>`:Q(x.e)):'<span class="mut">—</span>'}</td>
       <td class="num">${ef(x)?Q(x.v):'<span class="mut" title="No es efectivo: no pasa por Dropper">'+Q(x.v)+'</span>'}</td></tr>`; }).join('')
     :'<tr><td colspan="6" class="empty">Sin detalle (volvé a subir la ruta de este día para verlo).</td></tr>';
@@ -704,16 +718,19 @@ function abrirDetCli(c){
     <div class="line"><span>Envíos descontados${c.descuenta_envios&&nDesc?' ('+nDesc+')':''}</span><b class="${c.descuenta_envios&&+c.envios?'neg':''}">${c.descuenta_envios&&+c.envios?'− '+Q(c.envios):'—'}</b></div>
     ${+c.comision?`<div class="line"><span>Comisión (${num(c.comision_pct)}%)</span><b class="neg">− ${Q(c.comision)}</b></div>`:''}
     <div class="line"><span>A transferir</span><b class="grn">${Q(c.deposito)}</b></div>`;
-  const guias=det.map(x=>String(x.g||'').trim()).filter(Boolean);
-  $('#mc-guias').value=guias.join(','); $('#mc-copy').textContent=`Copiar ${guias.length} guías`; $('#mc-copy').disabled=!guias.length;
-  if(!guias.length&&det.length) $('#mc-guias').value='Este día se guardó sin el número de guía: volvé a subir la ruta para verlas.';
+  const gu=L2=>L2.map(x=>String(x.g||'').trim()).filter(Boolean);
+  const todas=gu(L), pagan=gu(L.filter(ef));
+  const poner=(id,g)=>{ const t=$('#'+id), b=document.querySelector(`.mc-cp[data-src="${id}"]`);
+    t.value=g.join(','); b.textContent=`Copiar ${g.length} guía${g.length===1?'':'s'}`; b.disabled=!g.length;
+    if(!g.length) t.value=det.length&&!todas.length?'Este día se guardó sin el número de guía: volvé a subir la ruta para verlas.':''; };
+  poner('mc-guias-p',pagan); poner('mc-guias',todas);
   $('#mc').classList.add('show');
 }
-$('#mc-copy').addEventListener('click',async()=>{
-  const t=$('#mc-guias'), b=$('#mc-copy'), txt=b.textContent;
+$$('.mc-cp').forEach(b=>b.addEventListener('click',async()=>{
+  const t=$('#'+b.dataset.src), txt=b.textContent;
   try{ await navigator.clipboard.writeText(t.value); }catch{ t.select(); document.execCommand('copy'); }
   b.textContent='✓ Copiadas'; setTimeout(()=>b.textContent=txt,1500);
-});
+}));
 function renderCli(){
   const q=norm($('#c-q').value); const L=CLI.filter(c=>!q||norm(c.cliente+' '+c.cliente_ruta).includes(q));
   $('#t-cli tbody').innerHTML=filasCli(L)||`<tr><td colspan="9" class="empty">${CVER==='pend'?'No hay transferencias pendientes 🎉':'Sin registros en estas fechas.'}</td></tr>`;
