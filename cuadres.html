@@ -349,7 +349,7 @@
       <div class="col">
         <h4>Envíos entregados</h4>
         <p class="help" id="mc-sub" style="margin:-4px 0 8px"></p>
-        <div class="env"><table class="t"><thead><tr><th>Orden</th><th>Motorista</th><th>Método</th><th class="r">Cobrado</th><th class="r">Envío</th><th class="r">Para el cliente</th></tr></thead><tbody id="mc-env"></tbody></table></div>
+        <div class="env"><table class="t"><thead><tr><th>Guía · orden</th><th>Motorista</th><th>Método</th><th class="r">Cobrado</th><th class="r">Envío</th><th class="r">Para el cliente</th></tr></thead><tbody id="mc-env"></tbody></table></div>
         <p class="help" style="margin-top:10px">Los de efectivo van primero (en verde): son los que se le transfieren. Los envíos en rojo son los que se le descuentan.</p>
       </div>
       <div class="col"><h4>Resumen</h4><div id="mc-res"></div>
@@ -463,7 +463,7 @@ $('#c-add').addEventListener('click',async()=>{
 });
 
 /* ================= 1 · subir ruta ================= */
-const COLS={fecha:'fecha de entrega',cliente:'nombre del cliente',orden:'numero de orden',precio:'precio del paquete',envio:'precio de entrega',total:'precio total',estado:'estado',mensajero:'nombre del mensajero',pagadoPor:'pagado por',pagoReal:'metodo de pago real'};
+const COLS={fecha:'fecha de entrega',cliente:'nombre del cliente',guia:'id de orden',orden:'numero de orden',precio:'precio del paquete',envio:'precio de entrega',total:'precio total',estado:'estado',mensajero:'nombre del mensajero',pagadoPor:'pagado por',pagoReal:'metodo de pago real'};
 function leerRuta(wb){
   const ws=wb.Sheets['Entregas']||wb.Sheets[wb.SheetNames[0]];
   const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
@@ -473,7 +473,7 @@ function leerRuta(wb){
   for(const [k,v] of Object.entries(COLS)) idx[k]=H.indexOf(v);
   for(const k of ['cliente','estado','pagoReal','total']) if(idx[k]<0) throw new Error('Falta la columna "'+COLS[k]+'" en el Excel.');
   return aoa.slice(hi+1).filter(r=>r.some(c=>c!=='')).map(r=>{ const g=k=>idx[k]>=0?r[idx[k]]:''; return {
-    fecha:g('fecha'), cliente:String(g('cliente')||'').trim(), orden:String(g('orden')||'').trim(), estado:norm(g('estado')),
+    fecha:g('fecha'), cliente:String(g('cliente')||'').trim(), guia:String(g('guia')||'').trim(), orden:String(g('orden')||'').trim(), estado:norm(g('estado')),
     mensajero:String(g('mensajero')||'').replace(/\s+/g,' ').trim(), precio:num(g('precio')), envio:num(g('envio')), total:num(g('total')),
     pagadoPor:norm(g('pagadoPor')), pagoTxt:String(g('pagoReal')||'').trim(), pago:norm(g('pagoReal')) }; });
 }
@@ -500,7 +500,7 @@ function calcularRuta(rows){
     else if(/link/.test(r.pago)){ c.link+=paraCliente; m.link+=r.total; }
     m.detalle.push({o:r.orden,c:r.cliente,p:r.pagoTxt||'—',m:r2(r.total)});
     // e: envío que se le puede descontar al cliente (0 si lo pagó el destinatario) · v: lo que es del cliente
-    c.detalle.push({o:r.orden,mo:mn,p:r.pagoTxt||'—',t:r2(r.total),e:r.pagadoPor!=='destinatario'?r2(r.envio):0,v:r2(paraCliente),dest:r.pagadoPor==='destinatario'});
+    c.detalle.push({g:r.guia,o:r.orden,mo:mn,p:r.pagoTxt||'—',t:r2(r.total),e:r.pagadoPor!=='destinatario'?r2(r.envio):0,v:r2(paraCliente),dest:r.pagadoPor==='destinatario'});
   }
   return {ent,clientes:Object.values(cli),motoristas:Object.values(mot)};
 }
@@ -688,10 +688,10 @@ function abrirDetCli(c){
   $('#mc-t').textContent=`${c.cliente} · ${fmtDia(c.fecha)}`;
   $('#mc-sub').textContent=(c.cliente!==c.cliente_ruta?c.cliente_ruta+' · ':'')+(c.descuenta_envios?'A este cliente se le descuentan los envíos':'A este cliente no se le descuentan los envíos');
   const ef=x=>/efectivo/i.test(x.p);
-  const L=[...det].sort((a,b)=>(ef(b)-ef(a))||(+(b.e>0)-+(a.e>0))||String(a.o).localeCompare(String(b.o)));
+  const L=[...det].sort((a,b)=>(ef(b)-ef(a))||(+(b.e>0)-+(a.e>0))||String(a.g||a.o).localeCompare(String(b.g||b.o)));
   $('#mc-env').innerHTML=L.length?L.map(x=>{
     const desc=c.descuenta_envios&&x.e>0;
-    return `<tr class="${ef(x)?'ef':''}"><td>${esc(x.o)}</td><td>${esc(x.mo)}</td><td>${esc(x.p)}</td><td class="num">${Q(x.t)}</td>
+    return `<tr class="${ef(x)?'ef':''}"><td>${esc(x.g||'—')}<span class="sm">${esc(x.o||'')}</span></td><td>${esc(x.mo)}</td><td>${esc(x.p)}</td><td class="num">${Q(x.t)}</td>
       <td class="num">${x.dest?'<span class="mut" title="Lo pagó el destinatario: es de Dropper">Destinatario</span>':x.e?(desc?`<b class="neg">− ${Q(x.e)}</b>`:Q(x.e)):'<span class="mut">—</span>'}</td>
       <td class="num">${ef(x)?Q(x.v):'<span class="mut" title="No es efectivo: no pasa por Dropper">'+Q(x.v)+'</span>'}</td></tr>`; }).join('')
     :'<tr><td colspan="6" class="empty">Sin detalle (volvé a subir la ruta de este día para verlo).</td></tr>';
@@ -701,8 +701,9 @@ function abrirDetCli(c){
     <div class="line"><span>Envíos descontados${c.descuenta_envios&&nDesc?' ('+nDesc+')':''}</span><b class="${c.descuenta_envios&&+c.envios?'neg':''}">${c.descuenta_envios&&+c.envios?'− '+Q(c.envios):'—'}</b></div>
     ${+c.comision?`<div class="line"><span>Comisión (${num(c.comision_pct)}%)</span><b class="neg">− ${Q(c.comision)}</b></div>`:''}
     <div class="line"><span>A transferir</span><b class="grn">${Q(c.deposito)}</b></div>`;
-  const guias=det.map(x=>String(x.o||'').trim()).filter(Boolean);
+  const guias=det.map(x=>String(x.g||'').trim()).filter(Boolean);
   $('#mc-guias').value=guias.join(','); $('#mc-copy').textContent=`Copiar ${guias.length} guías`; $('#mc-copy').disabled=!guias.length;
+  if(!guias.length&&det.length) $('#mc-guias').value='Este día se guardó sin el número de guía: volvé a subir la ruta para verlas.';
   $('#mc').classList.add('show');
 }
 $('#mc-copy').addEventListener('click',async()=>{
