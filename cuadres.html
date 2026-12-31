@@ -115,6 +115,7 @@
   .link.cli-nom{font-size:inherit;font-weight:700;color:var(--green-dk);text-align:left;text-decoration:none}.link.cli-nom:hover{text-decoration:underline}
   #mc-res .grn{color:var(--green-dk)}
   .neg{color:#b42318}
+  .guias{width:100%;box-sizing:border-box;font:.82rem/1.4 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:10px;padding:8px;resize:vertical;word-break:break-all;background:#fafcfa}
   .chip{font-size:.76rem;border:1px solid var(--line);border-radius:20px;padding:4px 10px;background:#fff}
   .chip b{font-family:'Sora',sans-serif}
   .frm{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
@@ -351,7 +352,11 @@
         <div class="env"><table class="t"><thead><tr><th>Orden</th><th>Motorista</th><th>Método</th><th class="r">Cobrado</th><th class="r">Envío</th><th class="r">Para el cliente</th></tr></thead><tbody id="mc-env"></tbody></table></div>
         <p class="help" style="margin-top:10px">Los de efectivo van primero (en verde): son los que se le transfieren. Los envíos en rojo son los que se le descuentan.</p>
       </div>
-      <div class="col"><h4>Resumen</h4><div id="mc-res"></div></div>
+      <div class="col"><h4>Resumen</h4><div id="mc-res"></div>
+        <h4 style="margin-top:18px">Números de guía</h4>
+        <textarea id="mc-guias" class="guias" readonly rows="4"></textarea>
+        <button class="btn btn-ghost bsm" id="mc-copy" style="margin-top:8px">Copiar guías</button>
+      </div>
     </div>
   </div>
 </div>
@@ -696,8 +701,15 @@ function abrirDetCli(c){
     <div class="line"><span>Envíos descontados${c.descuenta_envios&&nDesc?' ('+nDesc+')':''}</span><b class="${c.descuenta_envios&&+c.envios?'neg':''}">${c.descuenta_envios&&+c.envios?'− '+Q(c.envios):'—'}</b></div>
     ${+c.comision?`<div class="line"><span>Comisión (${num(c.comision_pct)}%)</span><b class="neg">− ${Q(c.comision)}</b></div>`:''}
     <div class="line"><span>A transferir</span><b class="grn">${Q(c.deposito)}</b></div>`;
+  const guias=det.map(x=>String(x.o||'').trim()).filter(Boolean);
+  $('#mc-guias').value=guias.join(','); $('#mc-copy').textContent=`Copiar ${guias.length} guías`; $('#mc-copy').disabled=!guias.length;
   $('#mc').classList.add('show');
 }
+$('#mc-copy').addEventListener('click',async()=>{
+  const t=$('#mc-guias'), b=$('#mc-copy'), txt=b.textContent;
+  try{ await navigator.clipboard.writeText(t.value); }catch{ t.select(); document.execCommand('copy'); }
+  b.textContent='✓ Copiadas'; setTimeout(()=>b.textContent=txt,1500);
+});
 function renderCli(){
   const q=norm($('#c-q').value); const L=CLI.filter(c=>!q||norm(c.cliente+' '+c.cliente_ruta).includes(q));
   $('#t-cli tbody').innerHTML=filasCli(L)||`<tr><td colspan="9" class="empty">${CVER==='pend'?'No hay transferencias pendientes 🎉':'Sin registros en estas fechas.'}</td></tr>`;
