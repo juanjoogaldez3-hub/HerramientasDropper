@@ -506,7 +506,7 @@ function calcularRuta(rows){
     const paraCliente=r.pagadoPor==='destinatario'?(r.precio||r.total):r.total;   // si el destinatario pagó el envío, eso es de Dropper
     if(r.pago==='efectivo'){ c.efectivo+=paraCliente; m.efectivo+=r.total; }
     // Transferencia a Dropper: la plata ya está en la cuenta de Dropper, se le deposita al cliente igual que el efectivo (el motorista no la entrega)
-    else if(/transferencia/.test(r.pago)){ c.efectivo+=paraCliente; c.transfer=(c.transfer||0)+paraCliente; }
+    else if(/transferencia a dropper/.test(r.pago)){ c.efectivo+=paraCliente; c.transfer=(c.transfer||0)+paraCliente; }
     else if(/tarjeta/.test(r.pago)){ c.tarjeta+=paraCliente; m.tarjeta+=r.total; }
     else if(/link/.test(r.pago)){ c.link+=paraCliente; m.link+=r.total; }
     m.detalle.push({o:r.orden,c:r.cliente,p:r.pagoTxt||'—',m:r2(r.total)});
@@ -698,9 +698,9 @@ function abrirDetCli(c){
   const det=Array.isArray(c.detalle)?c.detalle:[];
   $('#mc-t').textContent=`${c.cliente} · ${fmtDia(c.fecha)}`;
   $('#mc-sub').textContent=(c.cliente!==c.cliente_ruta?c.cliente_ruta+' · ':'')+(c.descuenta_envios?'A este cliente se le descuentan los envíos':'A este cliente no se le descuentan los envíos');
-  const ef=x=>/efectivo|transferencia/i.test(x.p);
+  const ef=x=>{ const t=norm(x.p); return t==='efectivo'||/transferencia a dropper/.test(t); };
   // Agrupados por método de pago: efectivo, transferencia a Dropper, tarjeta, link, sin cobro y otros
-  const rango=x=>{ const t=norm(x.p); return t==='efectivo'?0:/transferencia/.test(t)?1:/tarjeta/.test(t)?2:/link/.test(t)?3:/sin cobro/.test(t)?5:4; };
+  const rango=x=>{ const t=norm(x.p); return t==='efectivo'?0:/transferencia a dropper/.test(t)?1:/tarjeta/.test(t)?2:/link/.test(t)?3:/sin cobro/.test(t)?5:4; };
   const L=[...det].sort((a,b)=>rango(a)-rango(b)||String(a.p).localeCompare(String(b.p))||String(a.g||a.o).localeCompare(String(b.g||b.o)));
   const grp={}; L.forEach(x=>{ const k=x.p||'—'; (grp[k]=grp[k]||{n:0,q:0}); grp[k].n++; grp[k].q+=(+x.t||0); });
   let prev=null;
@@ -712,7 +712,7 @@ function abrirDetCli(c){
       <td class="num">${ef(x)?Q(x.v):'<span class="mut" title="No es efectivo: no pasa por Dropper">'+Q(x.v)+'</span>'}</td></tr>`; }).join('')
     :'<tr><td colspan="6" class="empty">Sin detalle (volvé a subir la ruta de este día para verlo).</td></tr>';
   const nDesc=det.filter(x=>x.e>0).length;
-  const tr=r2(det.filter(x=>/transferencia/i.test(x.p)).reduce((t,x)=>t+(+x.v||0),0));
+  const tr=r2(det.filter(x=>/transferencia a dropper/.test(norm(x.p))).reduce((t,x)=>t+(+x.v||0),0));
   $('#mc-res').innerHTML=`<div class="line"><span>Envíos entregados</span><b>${c.pedidos??det.length}</b></div>
     <div class="line"><span>Efectivo del cliente${tr?' <span class="mut" style="font-size:.78rem">(incluye '+Q(tr)+' de transferencias a Dropper)</span>':''}</span><b>${Q(c.efectivo)}</b></div>
     <div class="line"><span>Envíos descontados${c.descuenta_envios&&nDesc?' ('+nDesc+')':''}</span><b class="${c.descuenta_envios&&+c.envios?'neg':''}">${c.descuenta_envios&&+c.envios?'− '+Q(c.envios):'—'}</b></div>
