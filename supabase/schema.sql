@@ -638,3 +638,5 @@ alter table public.temu_eventos enable row level security;
 drop policy if exists "team_select" on public.temu_eventos;
 create policy "team_select" on public.temu_eventos for select to authenticated using (true);
 grant select on public.temu_eventos to authenticated;
+-- Cuadres: detalle de envíos por cliente (para ver en qué envíos se le descuenta el envío)
+alter table public.cuadre_clientes add column if not exists detalle jsonb not null default '[]'::jsonb;
