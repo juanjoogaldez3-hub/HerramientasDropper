@@ -112,6 +112,9 @@
   .env td,.env th{padding:7px 9px}
   .env tr.ef td{background:#f3faf4}
   .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .link.cli-nom{font-size:inherit;font-weight:700;color:var(--green-dk);text-align:left;text-decoration:none}.link.cli-nom:hover{text-decoration:underline}
+  #mc-res .grn{color:var(--green-dk)}
+  .neg{color:#b42318}
   .chip{font-size:.76rem;border:1px solid var(--line);border-radius:20px;padding:4px 10px;background:#fff}
   .chip b{font-family:'Sora',sans-serif}
   .frm{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
@@ -337,6 +340,22 @@
   </div>
 </div>
 
+<!-- modal: detalle de envíos de un cliente -->
+<div class="mback" id="mc">
+  <div class="modal">
+    <div class="mh"><h3 id="mc-t"></h3><span class="sp"></span><button class="close" data-close>×</button></div>
+    <div class="mb">
+      <div class="col">
+        <h4>Envíos entregados</h4>
+        <p class="help" id="mc-sub" style="margin:-4px 0 8px"></p>
+        <div class="env"><table class="t"><thead><tr><th>Orden</th><th>Motorista</th><th>Método</th><th class="r">Cobrado</th><th class="r">Envío</th><th class="r">Para el cliente</th></tr></thead><tbody id="mc-env"></tbody></table></div>
+        <p class="help" style="margin-top:10px">Los de efectivo van primero (en verde): son los que se le transfieren. Los envíos en rojo son los que se le descuentan.</p>
+      </div>
+      <div class="col"><h4>Resumen</h4><div id="mc-res"></div></div>
+    </div>
+  </div>
+</div>
+
 <!-- modal: transferencia -->
 <div class="mback" id="mt">
   <div class="modal sm">
@@ -392,6 +411,18 @@ async function loadCfg(){
   if(!error) (data||[]).forEach(c=>CFG[c.nombre]=c);
 }
 const cfgDe=n=>CFG[n]||{nombre:n,alias:n,descuenta_envios:false,comision_pct:0};
+// Los clientes de la ruta que todavía no están en Configuración se agregan solos (sin descuento de envíos ni comisión).
+async function agregarClientesNuevos(nombres){
+  const nuevos=[...new Set(nombres)].filter(n=>n&&!CFG[n]);
+  if(!nuevos.length) return [];
+  const filas=nuevos.map(n=>({nombre:n,alias:n,descuenta_envios:false,comision_pct:0,updated_at:new Date().toISOString(),updated_by:who()}));
+  if(!PREVIEW&&window.sb){
+    const {error}=await window.sb.from('cuadre_clientes_cfg').upsert(filas,{onConflict:'nombre',ignoreDuplicates:true});
+    if(error){ console.error(error); return []; }
+  }
+  filas.forEach(f=>CFG[f.nombre]=f);
+  return nuevos;
+}
 async function saveCfg(c){
   CFG[c.nombre]=c; if(PREVIEW||!window.sb) return;
   const {error}=await window.sb.from('cuadre_clientes_cfg').upsert({nombre:c.nombre,alias:c.alias||c.nombre,descuenta_envios:!!c.descuenta_envios,comision_pct:num(c.comision_pct),updated_at:new Date().toISOString(),updated_by:who()});
@@ -453,7 +484,7 @@ function calcularRuta(rows){
   const cli={}, mot={}; let ent=0;
   for(const r of rows){
     if(r.estado!=='entregado' || !r.cliente) continue; ent++;
-    const c=cli[r.cliente]||(cli[r.cliente]={cliente_ruta:r.cliente,pedidos:0,efectivo:0,envios:0,tarjeta:0,link:0});
+    const c=cli[r.cliente]||(cli[r.cliente]={cliente_ruta:r.cliente,pedidos:0,efectivo:0,envios:0,tarjeta:0,link:0,detalle:[]});
     const mn=r.mensajero||'Sin asignar';
     const m=mot[mn]||(mot[mn]={motorista:mn,pedidos:0,efectivo:0,tarjeta:0,link:0,detalle:[]});
     c.pedidos++; m.pedidos++;
@@ -463,6 +494,8 @@ function calcularRuta(rows){
     else if(/tarjeta/.test(r.pago)){ c.tarjeta+=paraCliente; m.tarjeta+=r.total; }
     else if(/link/.test(r.pago)){ c.link+=paraCliente; m.link+=r.total; }
     m.detalle.push({o:r.orden,c:r.cliente,p:r.pagoTxt||'—',m:r2(r.total)});
+    // e: envío que se le puede descontar al cliente (0 si lo pagó el destinatario) · v: lo que es del cliente
+    c.detalle.push({o:r.orden,mo:mn,p:r.pagoTxt||'—',t:r2(r.total),e:r.pagadoPor!=='destinatario'?r2(r.envio):0,v:r2(paraCliente),dest:r.pagadoPor==='destinatario'});
   }
   return {ent,clientes:Object.values(cli),motoristas:Object.values(mot)};
 }
@@ -492,8 +525,10 @@ async function procesarArchivo(f){
     RUTA=calcularRuta(rows);
     if(!RUTA.ent) throw new Error('El archivo no tiene envíos con estado "Entregado".');
     $('#d-fecha').value=fechaDe(rows.filter(r=>r.estado==='entregado'));
+    const nuevos=await agregarClientesNuevos(RUTA.clientes.map(c=>c.cliente_ruta));
     renderRuta();
-    status($('#status'),'ok',`Ruta leída: ${RUTA.ent} envíos entregados, ${RUTA.motoristas.length} motoristas. Revisá la fecha y tocá <b>Guardar ruta</b>.`);
+    status($('#status'),'ok',`Ruta leída: ${RUTA.ent} envíos entregados, ${RUTA.motoristas.length} motoristas. Revisá la fecha y tocá <b>Guardar ruta</b>.`
+      +(nuevos.length?`<br>Agregué ${nuevos.length===1?'un cliente nuevo':nuevos.length+' clientes nuevos'} a <b>Configuración</b>: ${nuevos.map(esc).join(', ')}. Por defecto no se les descuentan envíos; si a alguno sí, cambialo ahí antes de guardar.`:''));
   }catch(err){ console.error(err); status($('#status'),'err',esc(err.message||err)); }
 }
 const drop=$('#drop'), file=$('#file');
@@ -509,10 +544,13 @@ $('#btn-save').addEventListener('click',async()=>{
   const btn=$('#btn-save'); btn.disabled=true; status($('#status'),'work','Guardando…');
   const base={created_by:USER.id,created_by_email:USER.email,fecha,updated_at:new Date().toISOString()};
   // Solo montos y detalle: lo ya cuadrado/transferido/procesado no se toca al volver a subir el día.
-  const cli=RUTA.clientes.map(aplicarCfg).filter(c=>c.efectivo).map(c=>({...base,cliente_ruta:c.cliente_ruta,cliente:c.cliente,pedidos:c.pedidos,efectivo:r2(c.efectivo),envios:r2(c.envios),descuenta_envios:c.descuenta_envios,monto:c.monto,comision_pct:c.comision_pct,comision:c.comision,deposito:c.deposito,tarjeta:r2(c.tarjeta),link:r2(c.link)}));
+  const cli=RUTA.clientes.map(aplicarCfg).filter(c=>c.efectivo).map(c=>({...base,cliente_ruta:c.cliente_ruta,cliente:c.cliente,pedidos:c.pedidos,efectivo:r2(c.efectivo),envios:r2(c.envios),descuenta_envios:c.descuenta_envios,monto:c.monto,comision_pct:c.comision_pct,comision:c.comision,deposito:c.deposito,tarjeta:r2(c.tarjeta),link:r2(c.link),detalle:c.detalle}));
   const mot=RUTA.motoristas.map(m=>({...base,motorista:m.motorista,pedidos:m.pedidos,efectivo:r2(m.efectivo),tarjeta:r2(m.tarjeta),link:r2(m.link),detalle:m.detalle}));
   try{
-    let {error}=await window.sb.from('cuadre_clientes').upsert(cli,{onConflict:'fecha,cliente_ruta'}); if(error) throw error;
+    let {error}=await window.sb.from('cuadre_clientes').upsert(cli,{onConflict:'fecha,cliente_ruta'});
+    // Si todavía no se agregó la columna del detalle en la base, se guarda sin él
+    if(error&&/detalle/i.test(error.message||'')) ({error}=await window.sb.from('cuadre_clientes').upsert(cli.map(({detalle,...c})=>c),{onConflict:'fecha,cliente_ruta'}));
+    if(error) throw error;
     ({error}=await window.sb.from('cuadre_motoristas').upsert(mot,{onConflict:'fecha,motorista'})); if(error) throw error;
     // Si la ruta corregida ya no trae a un cliente/motorista, se quita (solo si todavía no se había trabajado).
     const kc=new Set(cli.map(c=>c.cliente_ruta)), km=new Set(mot.map(m=>m.motorista)); let avisos=[];
@@ -632,13 +670,33 @@ async function loadCli(){
 function filasCli(L,grupos=true){
   return agrupar(L).map(([f,cs])=>(grupos?`<tr class="day"><td colspan="9">${fmtDia(f)}</td></tr>`:'')+cs.sort((a,b)=>a.cliente.localeCompare(b.cliente)).map(c=>`<tr data-id="${c.id}">
       <td><input type="checkbox" data-sel ${SEL.has(c.id)?'checked':''} ${c.depositado?'disabled':''}></td>
-      <td class="b">${esc(c.cliente)}</td><td class="num">${Q(c.efectivo)}</td>
+      <td class="b"><button class="link cli-nom" data-det title="Ver los envíos">${esc(c.cliente)}</button></td><td class="num">${Q(c.efectivo)}</td>
       <td class="num">${c.descuenta_envios&&+c.envios?'− '+Q(c.envios):'<span class="mut">—</span>'}</td>
       <td class="num">${+c.comision?'− '+Q(c.comision):'<span class="mut">—</span>'}</td>
       <td class="num grn">${Q(c.deposito)}</td>
       <td>${c.depositado?`<span class="badge ok">✓ ${c.transferencia?'No. '+esc(c.transferencia):'Transferido'}</span><span class="sm">${esc(c.depositado_por||'')} · ${fmtWhen(c.depositado_at)} · <button class="link" data-edit>editar</button> · <button class="link" data-undo>deshacer</button></span>`:'<span class="badge pend">Pendiente</span>'}</td>
       <td><button class="tgl ${c.procesado?'on':''}" data-proc ${c.depositado?'':'disabled title="Primero transferí"'}>${c.procesado?'✓ Procesado':'Marcar'}</button>${c.procesado?`<span class="sm">${esc(c.procesado_por||'')} · ${fmtWhen(c.procesado_at)}</span>`:''}</td>
       <td><input type="text" data-com value="${esc(c.comentario||'')}" placeholder="—"></td></tr>`).join('')).join('');
+}
+function abrirDetCli(c){
+  const det=Array.isArray(c.detalle)?c.detalle:[];
+  $('#mc-t').textContent=`${c.cliente} · ${fmtDia(c.fecha)}`;
+  $('#mc-sub').textContent=(c.cliente!==c.cliente_ruta?c.cliente_ruta+' · ':'')+(c.descuenta_envios?'A este cliente se le descuentan los envíos':'A este cliente no se le descuentan los envíos');
+  const ef=x=>/efectivo/i.test(x.p);
+  const L=[...det].sort((a,b)=>(ef(b)-ef(a))||(+(b.e>0)-+(a.e>0))||String(a.o).localeCompare(String(b.o)));
+  $('#mc-env').innerHTML=L.length?L.map(x=>{
+    const desc=c.descuenta_envios&&x.e>0;
+    return `<tr class="${ef(x)?'ef':''}"><td>${esc(x.o)}</td><td>${esc(x.mo)}</td><td>${esc(x.p)}</td><td class="num">${Q(x.t)}</td>
+      <td class="num">${x.dest?'<span class="mut" title="Lo pagó el destinatario: es de Dropper">Destinatario</span>':x.e?(desc?`<b class="neg">− ${Q(x.e)}</b>`:Q(x.e)):'<span class="mut">—</span>'}</td>
+      <td class="num">${ef(x)?Q(x.v):'<span class="mut" title="No es efectivo: no pasa por Dropper">'+Q(x.v)+'</span>'}</td></tr>`; }).join('')
+    :'<tr><td colspan="6" class="empty">Sin detalle (volvé a subir la ruta de este día para verlo).</td></tr>';
+  const nDesc=det.filter(x=>x.e>0).length;
+  $('#mc-res').innerHTML=`<div class="line"><span>Envíos entregados</span><b>${c.pedidos??det.length}</b></div>
+    <div class="line"><span>Efectivo del cliente</span><b>${Q(c.efectivo)}</b></div>
+    <div class="line"><span>Envíos descontados${c.descuenta_envios&&nDesc?' ('+nDesc+')':''}</span><b class="${c.descuenta_envios&&+c.envios?'neg':''}">${c.descuenta_envios&&+c.envios?'− '+Q(c.envios):'—'}</b></div>
+    ${+c.comision?`<div class="line"><span>Comisión (${num(c.comision_pct)}%)</span><b class="neg">− ${Q(c.comision)}</b></div>`:''}
+    <div class="line"><span>A transferir</span><b class="grn">${Q(c.deposito)}</b></div>`;
+  $('#mc').classList.add('show');
 }
 function renderCli(){
   const q=norm($('#c-q').value); const L=CLI.filter(c=>!q||norm(c.cliente+' '+c.cliente_ruta).includes(q));
@@ -667,6 +725,7 @@ function renderSel(){
       const on=!c.procesado, p={procesado:on,procesado_por:on?who():null,procesado_at:on?new Date().toISOString():null};
       if(await upd('cuadre_clientes',c.id,p,stCli())){ Object.assign(c,p); refrescar(); }
     }
+    if(e.target.closest('[data-det]')){ abrirDetCli(c); return; }
     if(e.target.closest('[data-edit]')) abrirTransfer([c.id],c.transferencia||'');
     if(e.target.closest('[data-undo]') && confirm(`¿Deshacer la transferencia de ${c.cliente} del ${fmtD(c.fecha)}?`)){
       const p={depositado:false,depositado_por:null,depositado_at:null,transferencia:null,procesado:false,procesado_por:null,procesado_at:null};
