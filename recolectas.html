@@ -53,6 +53,22 @@
   table.hist tfoot td{background:#14572A;color:#fff;font-weight:700}
   .sub-m{font-size:.74rem;color:var(--muted);display:block}
   .tbl-wrap{overflow-x:auto}
+  @media (max-width:640px){
+    .summary .stat{min-width:0}
+    .toolbar .btns{width:100%}
+    .toolbar .btns .btn{flex:1}
+    table.hist th,table.hist td{padding:12px 14px}
+    tr.det td{padding:6px 10px 14px}
+    tr.det table thead{display:none}
+    tr.det table,tr.det table tbody,tr.det table tr,tr.det table td{display:block;width:100%}
+    tr.det table tr{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px}
+    tr.det td td{border:0;padding:1px 0;font-size:.82rem;color:var(--muted)}
+    tr.det td td:first-child{font-family:'Sora',sans-serif;font-weight:700;font-size:.9rem;color:#13261a}
+    tr.det td td:nth-child(2)::before{content:'Orden: '}
+    tr.det td td:nth-child(3){color:#13261a;font-weight:600}
+    tr.det td td:nth-child(5)::before{content:'Creada: '}
+    .copy{width:100%!important}
+  }
 </style>
 </head>
 <body>
