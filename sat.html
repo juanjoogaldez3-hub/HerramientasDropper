@@ -24,6 +24,14 @@
   .dot.err{background:#b42318;box-shadow:0 0 0 3px rgba(180,35,24,.15)}
   .conn b{font-family:'Sora',sans-serif}
   .conn .sm{color:var(--muted);font-size:.84rem;flex-basis:100%}
+  .c-acc{margin-left:auto;display:flex;gap:8px}.c-acc .btn{width:auto;padding:6px 12px;font-size:.82rem}
+  .cform{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+  .cform[hidden]{display:none}
+  .cform p.sm{flex-basis:100%;margin:0;color:var(--muted);font-size:.86rem}
+  .cform label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:600;color:var(--muted)}
+  .cform input{font:inherit;padding:8px 10px;border:1px solid #cfdcd2;border-radius:9px;min-width:200px;background:#fff}
+  .cform .btn{width:auto}.cform .msg{flex-basis:100%;margin-top:0}
+  @media (max-width:640px){ .cform label,.cform input{width:100%;min-width:0} .c-acc{margin-left:0} }
   .pres{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
   .pres button{font:inherit;font-size:.82rem;font-weight:600;padding:6px 11px;border-radius:9px;border:1px solid #cfe3d4;background:#fff;color:var(--green-dk);cursor:pointer}
   .pres button.on{background:var(--green-dk);color:#fff;border-color:var(--green-dk)}
@@ -79,7 +87,17 @@
 
   <div id="app">
     <div class="card">
-      <div class="conn"><span class="dot" id="c-dot"></span><b id="c-tit">Revisando la conexión con la SAT…</b><span class="sm" id="c-sub"></span></div>
+      <div class="conn"><span class="dot" id="c-dot"></span><b id="c-tit">Revisando la conexión con la SAT…</b>
+        <span class="c-acc" id="c-acc" hidden><button class="btn btn-ghost" id="btn-cambiar">Cambiar usuario</button><button class="btn btn-ghost" id="btn-desc">Desconectar</button></span>
+        <span class="sm" id="c-sub"></span></div>
+      <form class="cform" id="cform" hidden autocomplete="off">
+        <p class="sm">Usuario y contraseña de la <b>Agencia Virtual</b> de la SAT de Dropper. Se prueban en la SAT y, si entra, la contraseña queda guardada <b>cifrada</b>: nadie la puede ver, ni desde esta página.</p>
+        <label>Usuario<input id="c-user" autocomplete="off" spellcheck="false" required></label>
+        <label>Contraseña<input id="c-pass" type="password" autocomplete="new-password" required></label>
+        <button class="btn btn-primary" id="btn-con" type="submit">Conectar</button>
+        <button class="btn btn-ghost" id="btn-cancel" type="button" hidden>Cancelar</button>
+        <div class="msg" id="c-msg"></div>
+      </form>
     </div>
 
     <div class="card">
@@ -152,19 +170,45 @@ function decir(cls,t){const m=$('#msg');m.className='msg show '+cls;m.textConten
 // ---------- Conexión ----------
 const ESTADOS={conectada:['ok','Conectada con la SAT'],captcha:['warn','La SAT pidió captcha'],red:['warn','La SAT no respondió'],cambio:['warn','La SAT cambió su página'],datos:['warn','La consulta no respondió bien'],
   rechazada:['err','La SAT rechazó el usuario o la contraseña'],bloqueado:['err','La SAT bloqueó el usuario'],codigo:['err','La SAT pide código de verificación']};
+let CONECTADA=false;
 async function estado(){
   try{
     const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'estado'}});
     if(error) throw error; if(!data?.ok) throw new Error(data?.error||'Sin respuesta');
-    if(!data.configurada){ pintarConn('err','Falta configurar la conexión','Agregá los secretos SAT_USUARIO y SAT_CLAVE en Supabase.'); return; }
-    const [c,t]=ESTADOS[data.estado]||['','Lista para importar'];
-    const sub=[data.mensaje, data.ultimo_ok?'Última lectura correcta: '+fmtDT(data.ultimo_ok):'', data.detenida?'No se va a reintentar hasta que cambies la contraseña en los secretos de Supabase.':''].filter(Boolean).join(' · ');
-    pintarConn(c,t,sub);
+    CONECTADA=data.conectada;
+    if(!data.conectada){ pintarConn('','SAT sin conectar','Poné el usuario y la contraseña de la Agencia Virtual para empezar.'); verForm(true,false); $('#c-acc').hidden=true; return; }
+    const [c,t]=data.detenida?(ESTADOS[data.estado]||['err','La SAT no dejó entrar']):(ESTADOS[data.estado]||['ok','Conectada con la SAT']);
+    const sub=['Usuario '+data.usuario, data.mensaje, data.ultimo_ok?'Última lectura correcta: '+fmtDT(data.ultimo_ok):'', data.detenida?'No se va a reintentar: volvé a conectar con la contraseña correcta.':''].filter(Boolean).join(' · ');
+    pintarConn(c,t,sub); $('#c-acc').hidden=false; verForm(data.detenida,true);
   }catch(e){
     const t=String(e.message||e);
     pintarConn('err','No se pudo consultar la conexión', /not found|404|Failed to send/i.test(t)?'Falta desplegar la función dropper-sat en Supabase.':t);
   }
 }
+function verForm(ver,cancelable){ $('#cform').hidden=!ver; $('#btn-cancel').hidden=!cancelable; if(ver) setTimeout(()=>$('#c-user').focus(),0); }
+$('#btn-cambiar').addEventListener('click',()=>verForm(true,true));
+$('#btn-cancel').addEventListener('click',()=>{verForm(false);$('#c-pass').value='';});
+$('#btn-desc').addEventListener('click',async()=>{
+  if(!confirm('¿Desconectar la SAT? Se borra el usuario y la contraseña guardados; los documentos ya importados se quedan.')) return;
+  const {data}=await sb.functions.invoke('dropper-sat',{body:{accion:'desconectar'}});
+  if(!data?.ok) return alert(data?.error||'No se pudo desconectar.');
+  estado();
+});
+$('#cform').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const m=$('#c-msg'), b=$('#btn-con'), usuario=$('#c-user').value.trim(), clave=$('#c-pass').value;
+  if(!usuario||!clave) return;
+  b.disabled=true; m.className='msg show work'; m.textContent='Probando en la Agencia Virtual y leyendo los últimos 30 días… puede tardar un minuto.';
+  try{
+    const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'conectar',usuario,clave}});
+    if(error) throw error; if(!data?.ok) throw new Error(data?.error||'La SAT no respondió.');
+    m.className='msg show ok';
+    m.textContent=`✓ Conectada. Se importaron ${data.recibidos} recibidos y ${data.emitidos} emitidos de los últimos 30 días.`;
+    [$('#f-desde').value,$('#f-hasta').value]=[data.desde,data.hasta]; $$('#pres button').forEach(x=>x.classList.toggle('on',x.dataset.p==='30'));
+    await estado(); await cargar(); setTimeout(()=>{m.className='msg';},8000);
+  }catch(err){ const t=String(err.message||err); m.className='msg show err'; m.textContent=/not found|404|Failed to send/i.test(t)?'Falta desplegar la función dropper-sat en Supabase.':t; }
+  finally{ $('#c-pass').value=''; b.disabled=false; }
+});
 function pintarConn(c,t,s){ $('#c-dot').className='dot '+c; $('#c-tit').textContent=t; $('#c-sub').textContent=s||''; }
 
 // ---------- Datos guardados ----------
@@ -201,6 +245,7 @@ $('#btn-imp').addEventListener('click',async()=>{
   const desde=$('#f-desde').value,hasta=$('#f-hasta').value;
   if(!desde||!hasta||desde>hasta) return decir('err','Revisá las fechas.');
   if((Date.parse(hasta)-Date.parse(desde))/864e5>31) return decir('err','Pedí como máximo un mes a la vez.');
+  if(!CONECTADA) return decir('err','Primero conectá la SAT con el usuario y la contraseña.');
   const b=$('#btn-imp'); b.disabled=true; decir('work','Entrando a la Agencia Virtual de la SAT… puede tardar un minuto.');
   try{
     const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'importar',desde,hasta}});

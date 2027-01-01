@@ -4,9 +4,11 @@
 -- sat_documentos  DTE leídos de la Agencia Virtual. Los escribe la función
 --                 dropper-sat; desde el navegador solo se leen, y solo los
 --                 administradores (public.is_asis_admin()).
--- sat_estado      cómo salió la última lectura (sin claves). Solo la función.
--- Las credenciales NO están en la base: son secretos de la función
--- (SAT_USUARIO, SAT_CLAVE). Seguro de correr de más.
+-- sat_estado      conexión con la SAT: usuario, contraseña CIFRADA (la pone un
+--                 administrador en la página) y cómo salió la última lectura.
+--                 SOLO la usa la función: RLS activo, SIN políticas y sin
+--                 permisos, para que el navegador no la pueda leer. A propósito.
+-- Seguro de correr de más.
 -- ============================================================
 create table if not exists public.sat_documentos (
   id              bigint generated always as identity primary key,
@@ -46,6 +48,8 @@ create table if not exists public.sat_estado (
   ultimo_ok       timestamptz,
   actualizado     timestamptz default now()
 );
+alter table public.sat_estado add column if not exists usuario text;
+alter table public.sat_estado add column if not exists clave_cifrada text;
 alter table public.sat_estado enable row level security;
 revoke all on public.sat_estado from anon, authenticated;
 grant select, insert, update, delete on public.sat_estado to service_role;
