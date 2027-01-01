@@ -21,6 +21,7 @@
       { label: "Cuadres de depósitos", href: "cuadres.html", desc: "Motoristas, clientes y transferencias" },
       { label: "Pagos a mensajeros", href: "pagos.html", desc: "Cuánto pagarle a cada mensajero" },
       { label: "Comisiones de cobro", href: "comisiones.html", desc: "% por gestionar el cobro" },
+      { label: "Documentos SAT", href: "sat.html", desc: "Facturas recibidas y emitidas (solo admin)" },
     ]},
     { label: "Equipo", items: [
       { label: "Control de motoristas", href: "motoristas.html", desc: "Registro diario, métricas y pago" },
@@ -131,7 +132,7 @@
       if (window.sb && email) {
         window.sb.rpc("is_asis_admin").then(({ data }) => {
           if (data) return;
-          document.querySelectorAll('a[href="asistencia.html"], #card-asistencia').forEach((el) => (el.style.display = "none"));
+          document.querySelectorAll('a[href="asistencia.html"], #card-asistencia, a[href="sat.html"], #card-sat').forEach((el) => (el.style.display = "none"));
         }).catch(() => {});
       }
     },
