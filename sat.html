@@ -60,6 +60,21 @@
   table.hist td.nw{white-space:nowrap}
   table.hist .sm{display:block;font-size:.74rem;color:var(--muted)}
   tr.anul td{color:#98a39b;text-decoration:line-through}
+  tr.doc{cursor:pointer}tr.doc:hover td{background:#f4faf5}
+  tr.doc .car{display:inline-block;width:14px;color:var(--muted);transition:transform .15s}
+  tr.doc.open .car{transform:rotate(90deg)}tr.doc.open td{background:#eef7f0}
+  tr.det>td{background:#fbfdfb;padding:12px 16px 16px}
+  .dt{width:100%;border-collapse:collapse;font-size:.84rem;margin-top:4px}
+  .dt th{font-size:.7rem;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+  .dt td{padding:7px 8px;border-bottom:1px solid #eef2ef;vertical-align:top}
+  .dt td.num,.dt th.num{text-align:right;white-space:nowrap}
+  .dt tfoot td{font-weight:700;border-bottom:0}
+  .dmeta{font-size:.8rem;color:var(--muted);margin-bottom:6px}
+  .dload{color:var(--muted);font-size:.86rem}.derr{color:#b42318;font-size:.86rem}
+  .tag{display:inline-block;font-size:.66rem;font-weight:700;padding:1px 6px;border-radius:6px;background:#eef2ef;color:var(--muted);margin-left:6px}
+  @media (max-width:640px){ .dt thead{display:none} .dt tr{display:block;padding:6px 0;border-bottom:1px solid #eef2ef} .dt td{display:inline-block;border:0;padding:2px 6px}
+    .dt td.dd{display:block;font-weight:600} .dt tfoot tr{border:0}
+    tr.det>td>*{position:sticky;left:16px;max-width:calc(100vw - 80px)} .dmeta{white-space:normal} }
   tr.anul td.est{text-decoration:none}
   .pill{display:inline-block;font-size:.72rem;font-weight:700;border-radius:20px;padding:2px 9px;white-space:nowrap}
   .pill.v{color:#1F7A3D;background:#e6f4ea}.pill.a{color:#b42318;background:#fdecea}
@@ -86,7 +101,7 @@
   <div class="page-head">
     <div>
       <h2>Documentos SAT</h2>
-      <div class="sub">Facturas y demás DTE en la Agencia Virtual, por empresa (un NIT cada una): las que le emiten (<b>recibidos</b>) y las que emite (<b>emitidos</b>).</div>
+      <div class="sub">Tocá un documento para ver sus conceptos. Facturas y demás DTE en la Agencia Virtual, por empresa (un NIT cada una): las que le emiten (<b>recibidos</b>) y las que emite (<b>emitidos</b>).</div>
     </div>
   </div>
 
@@ -157,7 +172,7 @@ const norm=s=>String(s==null?'':s).toLowerCase().normalize('NFD').replace(/[\u03
 const Q=n=>'Q'+Number(n||0).toLocaleString('es-GT',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fmtD=s=>{const m=String(s||'').match(/(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:'—';};
 const fmtDT=s=>s?new Date(s).toLocaleString('es-GT',{timeZone:'America/Guatemala',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
-let TAB='R', DOCS=[];
+let TAB='R', DOCS=[], ABIERTO=null; const CARGANDO={}, ERR_DET={};
 
 // ---------- Fechas (hora de Guatemala), atajos como en Temu ----------
 const hoy=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guatemala'}).format(new Date());
@@ -253,11 +268,35 @@ function pintarConn(c,t,s){ $('#c-dot').className='dot '+c; $('#c-tit').textCont
 async function cargar(){
   const d=$('#f-desde').value,h=$('#f-hasta').value; if(!d||!h) return;
   if(!EMP){ DOCS=[]; pintar(); return; }
-  const {data,error}=await sb.from('sat_documentos').select('tipo_op,uuid,serie,numero,tipo_dte,fecha,nit_emisor,nombre_emisor,nit_receptor,nombre_receptor,moneda,total,anulada')
+  const {data,error}=await sb.from('sat_documentos').select('tipo_op,uuid,serie,numero,tipo_dte,fecha,nit_emisor,nombre_emisor,nit_receptor,nombre_receptor,moneda,total,anulada,detalle')
     .eq('empresa',EMP).gte('fecha',d).lte('fecha',h).order('fecha',{ascending:false}).limit(5000);
-  if(error){ decir('err', /relation|does not exist|empresa/i.test(error.message)?'Falta correr el SQL de Documentos SAT (varias empresas) en Supabase.':error.message); return; }
+  if(error){ decir('err', /relation|does not exist|empresa|detalle/i.test(error.message)?'Falta correr el SQL de Documentos SAT (varias empresas) en Supabase.':error.message); return; }
   DOCS=data||[]; pintar();
 }
+function htmlDetalle(x){
+  if(CARGANDO[x.uuid]) return '<div class="dload">Bajando la factura (XML) de la SAT… puede tardar unos segundos.</div>';
+  if(ERR_DET[x.uuid]) return `<div class="derr">${esc(ERR_DET[x.uuid])}</div>`;
+  const d=x.detalle; if(!d||!d.items) return '<div class="dload">Sin detalle.</div>';
+  const Qn=n=>n==null?'—':Number(n).toLocaleString('es-GT',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const tot=d.items.reduce((t,i)=>t+(+i.total||0),0);
+  const meta=[d.nombre_comercial&&('Nombre comercial: '+d.nombre_comercial), d.direccion_emisor&&('Dirección: '+d.direccion_emisor), ...(d.adenda||[])].filter(Boolean);
+  return (meta.length?`<div class="dmeta">${meta.map(esc).join(' · ')}</div>`:'')+`<table class="dt"><thead><tr><th>Concepto</th><th class="num">Cantidad</th><th class="num">Precio</th><th class="num">Desc.</th><th class="num">Total</th></tr></thead><tbody>`
+    +d.items.map(i=>`<tr><td class="dd">${esc(i.descripcion||'—')}<span class="tag">${i.servicio?'Servicio':'Bien'}</span></td><td class="num">${Qn(i.cantidad)}${i.unidad?' '+esc(i.unidad):''}</td><td class="num">${Qn(i.precio)}</td><td class="num">${i.descuento?Qn(i.descuento):'—'}</td><td class="num">${Qn(i.total)}</td></tr>`).join('')
+    +`</tbody><tfoot><tr><td colspan="4">Total de los conceptos</td><td class="num">${Qn(tot)}</td></tr></tfoot></table>`;
+}
+async function abrir(uuid){
+  if(ABIERTO===uuid){ ABIERTO=null; pintar(); return; }
+  ABIERTO=uuid; const x=DOCS.find(d=>d.uuid===uuid&&d.tipo_op===TAB); if(!x) return;
+  if(x.detalle||CARGANDO[uuid]){ pintar(); return; }
+  CARGANDO[uuid]=1; delete ERR_DET[uuid]; pintar();
+  try{
+    const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'detalle',empresa:EMP,tipo_op:x.tipo_op,uuid:x.uuid}});
+    if(error) throw error; if(!data?.ok) throw new Error(data?.error||'La SAT no entregó el detalle.');
+    x.detalle=data.detalle;
+  }catch(e){ const t=String(e.message||e); ERR_DET[uuid]=/not found|404|Failed to send/i.test(t)?'Falta desplegar la función dropper-sat en Supabase.':t; }
+  finally{ delete CARGANDO[uuid]; pintar(); }
+}
+$('#tbl').addEventListener('click',e=>{ const tr=e.target.closest('tr.doc'); if(tr) abrir(tr.dataset.u); });
 function pintar(){
   $('#th-quien').textContent=TAB==='R'?'Emisor':'Cliente (receptor)';
   const q=norm($('#q').value.trim()), anul=$('#ver-anul').checked;
@@ -268,14 +307,15 @@ function pintar(){
   $('#s-a').textContent=base.filter(x=>x.anulada).length.toLocaleString('es-GT');
   $('#tbl tbody').innerHTML=L.length?L.map(x=>{
     const nombre=TAB==='R'?x.nombre_emisor:x.nombre_receptor, nit=TAB==='R'?x.nit_emisor:x.nit_receptor;
-    return `<tr class="${x.anulada?'anul':''}"><td class="nw">${fmtD(x.fecha)}</td>
+    return `<tr class="doc ${x.anulada?'anul':''}${ABIERTO===x.uuid?' open':''}" data-u="${esc(x.uuid)}"><td class="nw"><span class="car">›</span>${fmtD(x.fecha)}</td>
       <td class="nw">${esc(x.serie||'')}${x.numero?'-'+esc(x.numero):''}<span class="sm">${esc(x.tipo_dte||'')}</span></td>
       <td>${esc(nombre||'—')}<span class="sm">NIT ${esc(nit||'—')}</span></td>
       <td class="num">${x.moneda&&x.moneda!=='GTQ'?esc(x.moneda)+' '+Number(x.total||0).toLocaleString('es-GT',{minimumFractionDigits:2}):Q(x.total)}</td>
-      <td class="est">${x.anulada?'<span class="pill a">Anulada</span>':'<span class="pill v">Vigente</span>'}</td></tr>`;}).join('')
+      <td class="est">${x.anulada?'<span class="pill a">Anulada</span>':'<span class="pill v">Vigente</span>'}</td></tr>`
+      +(ABIERTO===x.uuid?`<tr class="det"><td colspan="5">${htmlDetalle(x)}</td></tr>`:'');}).join('')
     :`<tr><td colspan="5" class="empty">${DOCS.length?'Nada coincide con el filtro.':'No hay documentos guardados en este período. Tocá “Importar de SAT”.'}</td></tr>`;
 }
-$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;TAB=b.dataset.t;$$('#tabs button').forEach(x=>x.classList.toggle('active',x===b));pintar();});
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;TAB=b.dataset.t;ABIERTO=null;$$('#tabs button').forEach(x=>x.classList.toggle('active',x===b));pintar();});
 $('#q').addEventListener('input',pintar); $('#ver-anul').addEventListener('change',pintar);
 $('#btn-ver').addEventListener('click',cargar);
 
@@ -303,6 +343,9 @@ $('#btn-xlsx').addEventListener('click',()=>{
       'NIT emisor':x.nit_emisor||'',Emisor:x.nombre_emisor||'','NIT receptor':x.nit_receptor||'',Receptor:x.nombre_receptor||'',Moneda:x.moneda||'',Total:+x.total||0,Estado:x.anulada?'Anulada':'Vigente'}));
     XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.length?rows:[{Fecha:'Sin documentos'}]),nom);
   }
+  const con=DOCS.filter(x=>x.detalle&&x.detalle.items).flatMap(x=>x.detalle.items.map(i=>({Operación:x.tipo_op==='R'?'Recibido':'Emitido',Fecha:fmtD(x.fecha),Documento:(x.serie||'')+'-'+(x.numero||''),
+    Nombre:x.tipo_op==='R'?x.nombre_emisor:x.nombre_receptor,Concepto:i.descripcion,Tipo:i.servicio?'Servicio':'Bien',Cantidad:i.cantidad,Unidad:i.unidad||'',Precio:i.precio,Descuento:i.descuento||0,Total:i.total})));
+  if(con.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(con),'Conceptos');
   XLSX.writeFile(wb,`SAT_${EMP.replace(/[^A-Za-z0-9]+/g,'_')}_${$('#f-desde').value}_a_${$('#f-hasta').value}.xlsx`);
 });
 
