@@ -2,10 +2,11 @@
 // ============================================================
 // Dropper · Documentos SAT (recibidos y emitidos)
 // ------------------------------------------------------------
-//   POST { accion: "estado" }                      -> estado de la conexión (sin la clave)
-//   POST { accion: "conectar", usuario, clave }    -> prueba en la SAT y, si entra, guarda (cifrada)
-//   POST { accion: "desconectar" }                 -> borra usuario y clave guardados
-//   POST { accion: "importar", desde, hasta }      -> lee la SAT y guarda en sat_documentos
+//   POST { accion: "estado" }                               -> empresas y su conexión (sin claves)
+//   POST { accion: "conectar", empresa, usuario, clave }    -> prueba en la SAT y, si entra, guarda (cifrada)
+//   POST { accion: "desconectar", empresa }                 -> quita la empresa (sus documentos quedan)
+//   POST { accion: "importar", empresa, desde, hasta }      -> lee la SAT y guarda en sat_documentos
+// Cada empresa (una por NIT) tiene su propia conexión y sus propios documentos.
 //
 // Solo administradores (public.is_asis_admin()). Igual que en SEFE, el usuario
 // y la contraseña de la Agencia Virtual los pone un administrador en la
@@ -494,18 +495,33 @@ async function descifrar(s: string) {
   return new TextDecoder().decode(p);
 }
 
-async function leerEstado() {
-  const { data } = await admin.from("sat_estado").select("*").eq("id", 1).maybeSingle();
+const SQL_FALTA = "Falta correr el SQL de Documentos SAT (varias empresas) en Supabase.";
+const sqlMsg = (m: string) => (/relation|does not exist|column|constraint|empresa/i.test(m) ? SQL_FALTA : m);
+// Nombre de la empresa (sección): texto corto, sin caracteres raros.
+function nombreEmpresa(v: unknown) {
+  const s = String(v ?? "").replace(/[^\p{L}\p{N} .,&()-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (!s) throw new Error("Poné el nombre de la empresa.");
+  return s;
+}
+
+async function leerEstado(empresa: string) {
+  const { data, error } = await admin.from("sat_estado").select("*").eq("empresa", empresa).maybeSingle();
+  if (error) throw new Error(sqlMsg(error.message));
   return data ?? {};
 }
-async function guardarEstado(fila: Record<string, unknown>) {
-  const { error } = await admin.from("sat_estado").upsert({ id: 1, ...fila, actualizado: new Date().toISOString() }, { onConflict: "id" });
-  if (error) throw new Error(/relation|does not exist|column/i.test(error.message) ? "Falta correr el SQL de Documentos SAT en Supabase." : error.message);
+async function guardarEstado(empresa: string, fila: Record<string, unknown>) {
+  const { error } = await admin.from("sat_estado").upsert({ empresa, ...fila, actualizado: new Date().toISOString() }, { onConflict: "empresa" });
+  if (error) throw new Error(sqlMsg(error.message));
 }
+const resumen = (e: any) => ({
+  empresa: e.empresa, conectada: !!e.clave_cifrada, usuario: e.usuario ?? null, estado: e.estado ?? null, mensaje: e.mensaje ?? null,
+  por: e.por ?? null, ultimo_intento: e.ultimo_intento ?? null, ultimo_ok: e.ultimo_ok ?? null,
+  detenida: !!e.clave_cifrada && DETENIDOS.includes(e.estado),
+});
 
 // Lee la SAT y guarda. Si es una conexión nueva, la clave se guarda solo
 // cuando la SAT la aceptó.
-async function leer(usuario: string, clave: string, desde: string, hasta: string, quien: string, nueva = false) {
+async function leer(empresa: string, usuario: string, clave: string, desde: string, hasta: string, quien: string, nueva = false) {
   const ahora = new Date().toISOString();
   let entro = false;
   try {
@@ -513,20 +529,20 @@ async function leer(usuario: string, clave: string, desde: string, hasta: string
       usuario, clave, desde, hasta,
       alEntrar: async () => {
         entro = true;
-        if (nueva) await guardarEstado({ usuario, clave_cifrada: await cifrar(clave), estado: "conectada", mensaje: null, diagnostico: null, por: quien, ultimo_intento: ahora });
+        if (nueva) await guardarEstado(empresa, { usuario, clave_cifrada: await cifrar(clave), estado: "conectada", mensaje: null, diagnostico: null, por: quien, ultimo_intento: ahora });
       },
     });
-    const filas = (["R", "E"] as const).flatMap((t) => (r[t] || []).map((d: any) => ({ ...d, tipo_op: t, leida: ahora })));
+    const filas = (["R", "E"] as const).flatMap((t) => (r[t] || []).map((d: any) => ({ ...d, empresa, tipo_op: t, leida: ahora })));
     for (let i = 0; i < filas.length; i += 500) {
-      const { error } = await admin.from("sat_documentos").upsert(filas.slice(i, i + 500), { onConflict: "tipo_op,uuid" });
-      if (error) throw new Error("No se pudieron guardar los documentos: " + error.message);
+      const { error } = await admin.from("sat_documentos").upsert(filas.slice(i, i + 500), { onConflict: "empresa,tipo_op,uuid" });
+      if (error) throw new Error(/constraint|empresa|column/i.test(error.message) ? SQL_FALTA : "No se pudieron guardar los documentos: " + error.message);
     }
-    await guardarEstado({ estado: "conectada", mensaje: null, diagnostico: null, ultimo_intento: ahora, ultimo_ok: ahora, por: quien });
-    return { recibidos: (r.R || []).length, emitidos: (r.E || []).length, desde, hasta };
+    await guardarEstado(empresa, { estado: "conectada", mensaje: null, diagnostico: null, ultimo_intento: ahora, ultimo_ok: ahora, por: quien });
+    return { empresa, recibidos: (r.R || []).length, emitidos: (r.E || []).length, desde, hasta };
   } catch (e) {
     // Una contraseña nueva que la SAT rechazó no se guarda; lo demás queda anotado.
     if (e instanceof ErrorSAT && (entro || !nueva)) {
-      await guardarEstado({ estado: e.tipo, mensaje: e.message, diagnostico: e.diagnostico, ultimo_intento: ahora, por: quien });
+      await guardarEstado(empresa, { estado: e.tipo, mensaje: e.message, diagnostico: e.diagnostico, ultimo_intento: ahora, por: quien });
     }
     throw e;
   }
@@ -546,35 +562,36 @@ Deno.serve(async (req) => {
   let body: any = {};
   try { body = await req.json(); } catch { return json({ error: "bad_json" }, 400); }
   try {
+    // Todas las empresas (secciones) y cómo está su conexión, sin claves.
     if (body.accion === "estado") {
-      const e = await leerEstado();
-      return json({
-        ok: true, conectada: !!e.clave_cifrada, usuario: e.usuario ?? null, estado: e.estado ?? null, mensaje: e.mensaje ?? null,
-        por: e.por ?? null, ultimo_intento: e.ultimo_intento ?? null, ultimo_ok: e.ultimo_ok ?? null,
-        detenida: !!e.clave_cifrada && DETENIDOS.includes(e.estado),
-      });
+      const { data, error } = await admin.from("sat_estado").select("*").order("empresa");
+      if (error) throw new Error(sqlMsg(error.message));
+      return json({ ok: true, empresas: (data || []).map(resumen) });
     }
+    const empresa = nombreEmpresa(body.empresa);
     if (body.accion === "conectar") {
       const usuario = limpiarUsuario(body.usuario), clave = String(body.clave ?? "");
       if (!usuario || !clave) throw new Error("Poné el usuario y la contraseña de la Agencia Virtual.");
       const hasta = hoyGT();
-      return json({ ok: true, ...(await leer(usuario, clave, masDias(hasta, -30), hasta, quien, true)) });
+      return json({ ok: true, ...(await leer(empresa, usuario, clave, masDias(hasta, -30), hasta, quien, true)) });
     }
     if (body.accion === "desconectar") {
-      await guardarEstado({ usuario: null, clave_cifrada: null, estado: null, mensaje: null, diagnostico: null, por: quien });
+      // Quita la empresa de la lista y borra su usuario y contraseña; sus documentos se quedan.
+      const { error } = await admin.from("sat_estado").delete().eq("empresa", empresa);
+      if (error) throw new Error(sqlMsg(error.message));
       return json({ ok: true });
     }
     if (body.accion === "importar") {
       const { desde, hasta } = body;
       if (!esFecha(desde) || !esFecha(hasta) || desde > hasta) throw new Error("Revisá las fechas.");
       if (dias(desde, hasta) > 31) throw new Error("Pedí como máximo un mes a la vez.");
-      const e = await leerEstado();
-      if (!e.clave_cifrada) throw new Error("Primero conectá la SAT con el usuario y la contraseña de la Agencia Virtual.");
+      const e = await leerEstado(empresa);
+      if (!e.clave_cifrada) throw new Error("Primero conectá la SAT de " + empresa + " con su usuario y contraseña.");
       if (DETENIDOS.includes(e.estado)) throw new Error((e.mensaje || "La SAT no dejó entrar.") + " Volvé a conectar con el usuario y la contraseña correctos.");
       let clave = "";
       try { clave = await descifrar(e.clave_cifrada); }
       catch { throw new Error("La contraseña guardada ya no se puede leer. Volvé a conectar la SAT."); }
-      return json({ ok: true, ...(await leer(e.usuario, clave, desde, hasta, quien)) });
+      return json({ ok: true, ...(await leer(empresa, e.usuario, clave, desde, hasta, quien)) });
     }
     return json({ error: "accion_desconocida" }, 400);
   } catch (e) {
