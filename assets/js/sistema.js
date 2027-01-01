@@ -64,7 +64,9 @@
       <span class="sis-msg">Baja el Excel de entregas directo de app.droppergt.com, sin descargarlo ni subirlo.</span>`;
     zona.insertAdjacentElement("afterend", bar);
     const $ = (s) => bar.querySelector(s), msg = $(".sis-msg");
-    [$(".sis-desde").value, $(".sis-hasta").value] = preset("ayer");
+    const ini = input.dataset.sistema || "ayer";
+    [$(".sis-desde").value, $(".sis-hasta").value] = preset(ini);
+    bar.querySelector(`.sis-q button[data-p="${ini}"]`)?.classList.add("on");
     const decir = (cls, t) => { msg.className = "sis-msg " + cls; msg.textContent = t; };
 
     async function traer() {

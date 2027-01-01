@@ -11,6 +11,7 @@
     { label: "Inicio", href: "inicio.html" },
     { label: "Reportes", items: [
       { label: "Generador de reportes", href: "generador.html", desc: "Reportes por cliente en Excel y PDF" },
+      { label: "Recolectas del día", href: "recolectas.html", desc: "Guías generadas por cliente" },
       { label: "Historial de reportes", href: "historial.html", desc: "Sesiones generadas y totales" },
       { label: "Distribución por área", href: "distribucion.html", desc: "Envíos por municipio y localidad" },
       { label: "Entregas por método", href: "metodos.html", desc: "Express y Estándar por mensajero" },

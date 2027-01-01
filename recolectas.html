@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Recolectas del día · Herramientas Dropper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/app.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/supabaseClient.js"></script>
+<script src="assets/js/auth-guard.js"></script>
+<script src="assets/js/brand.js"></script>
+<script src="assets/js/nav.js"></script>
+<style>
+  .drop{padding:34px 28px;text-align:center;cursor:pointer;position:relative;border:2px dashed #cdd8cf;border-radius:var(--radius);background:var(--white);transition:.22s ease}
+  .drop:hover{border-color:var(--green);background:#fbfdfb}
+  .drop.drag{border-color:var(--green);background:var(--lime-soft)}
+  .drop .ic{width:54px;height:54px;border-radius:50%;margin:0 auto 12px;background:var(--lime-soft);display:grid;place-items:center;color:var(--green-dk)}
+  .drop h2{font-family:'Sora',sans-serif;font-weight:700;font-size:1.1rem}
+  .drop p{color:var(--muted);font-size:.9rem;margin-top:6px}
+  input[type=file]{display:none}
+  .status{margin-top:16px;font-size:.9rem;display:none;align-items:center;gap:9px;padding:12px 16px;border-radius:12px}
+  .status.show{display:flex}
+  .status.err{background:#fdecea;color:#a3261a;border:1px solid #f5c6c0}
+  .status.work{background:var(--lime-soft);color:var(--green-dk);border:1px solid #c4e3cd}
+  .status.ok{background:#f4faf5;color:var(--green-dk);border:1px solid #dcebe0}
+  .spin{width:15px;height:15px;border:2px solid #bcd9c4;border-top-color:var(--green-dk);border-radius:50%;animation:sp .7s linear infinite;flex:none}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  #out{display:none}
+  .summary{display:flex;gap:14px;margin:22px 0 14px;flex-wrap:wrap}
+  .toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 12px;flex-wrap:wrap}
+  .toolbar h3{font-family:'Sora',sans-serif;font-weight:700;font-size:1.05rem}
+  .toolbar .sm{color:var(--muted);font-size:.84rem}
+  .toolbar .btns{display:flex;gap:8px;flex-wrap:wrap}
+  .toolbar .btn{width:auto}
+  table.hist td.num,table.hist th.num{text-align:right}
+  tr.cli{cursor:pointer}
+  tr.cli td:first-child{font-weight:700}
+  tr.cli .car{display:inline-block;width:14px;color:var(--muted);transition:transform .15s}
+  tr.cli.open .car{transform:rotate(90deg)}
+  tr.cli .big{font-family:'Sora',sans-serif;font-weight:800;font-size:1.05rem;color:var(--green-dk)}
+  tr.det td{background:#fafcfa;padding:10px 16px 16px}
+  tr.det table{width:100%;border-collapse:collapse;font-size:.84rem}
+  tr.det th{text-align:left;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--line)}
+  tr.det td td{background:none;padding:6px 8px;border-bottom:1px solid #eef2ef}
+  .guias{width:100%;min-height:48px;margin-top:10px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.78rem;border:1px solid var(--line);border-radius:10px;padding:8px;resize:vertical;background:#fff}
+  .link{background:none;border:0;color:var(--green-dk);font:inherit;font-weight:700;cursor:pointer;padding:0}
+  .copy{margin-top:6px}
+  table.hist tfoot td{background:#14572A;color:#fff;font-weight:700}
+  .sub-m{font-size:.74rem;color:var(--muted);display:block}
+  .tbl-wrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <a class="brand" href="inicio.html"><img id="brand-logo" alt="Dropper · Herramientas"></a>
+    <nav class="nav">
+      <div class="nav-links"><a href="inicio.html">Inicio</a></div>
+      <span class="nav-sep"></span>
+      <span class="nav-av" id="nav-av"></span>
+      <a href="#" class="nav-logout" id="logout">Salir</a>
+    </nav>
+  </div>
+
+  <div class="notice" id="notice">
+    <b>Modo vista previa.</b> Supabase aún no está configurado: la herramienta funciona, pero no hay login.
+  </div>
+
+  <div class="page-head">
+    <div>
+      <h2>Recolectas del día</h2>
+      <div class="sub">Cuántas guías tiene cada cliente en <b>Guía Generada</b>, es decir, lo que hay que ir a recoger.</div>
+    </div>
+  </div>
+
+  <div class="drop" id="drop">
+    <input type="file" id="file" accept=".xlsx,.xls" data-sistema="hoy">
+    <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>
+    <h2>Subí el Excel de entregas</h2>
+    <p>O traelo directo del sistema con la barra de abajo. Solo se cuentan los envíos en estado <b>Guía Generada</b>.</p>
+  </div>
+
+  <div class="status" id="status"></div>
+
+  <div id="out">
+    <div class="summary">
+      <div class="stat"><div class="k">Clientes a recolectar</div><div class="v" id="s-cli">0</div></div>
+      <div class="stat"><div class="k">Guías generadas</div><div class="v" id="s-gui">0</div></div>
+    </div>
+    <div class="toolbar">
+      <div><h3>Recolectas por cliente</h3><span class="sm" id="t-sub"></span></div>
+      <div class="btns">
+        <button class="btn btn-ghost" id="btn-copy">Copiar resumen</button>
+        <button class="btn btn-primary" id="btn-xlsx">Descargar Excel</button>
+      </div>
+    </div>
+    <div class="panel tbl-wrap">
+      <table class="hist" id="tbl">
+        <thead><tr><th>Cliente</th><th class="num">Guías</th></tr></thead>
+        <tbody></tbody>
+        <tfoot></tfoot>
+      </table>
+    </div>
+  </div>
+
+  <footer>Dropper · Smart Delivery — el archivo se procesa en tu navegador.</footer>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const drop=$('#drop'), fileInput=$('#file');
+let DATA=[], GRUPOS=[], ARCHIVO='';
+
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm=s=>String(s==null?'':s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+const nf=n=>Number(n||0).toLocaleString('es-GT');
+function status(msg,type){ const s=$('#status'); s.className='status show '+(type||''); s.innerHTML=(type==='work'?'<span class="spin"></span>':'')+msg; }
+function fecha(v){
+  if(v instanceof Date&&!isNaN(v)) return v;
+  if(typeof v==='number') return new Date(Math.round((v-25569)*864e5));
+  const s=String(v||'').trim(); if(!s) return null;
+  const d=new Date(s.replace(' ','T')); return isNaN(d)?null:d;
+}
+const p2=x=>String(x).padStart(2,'0');
+const fmtDT=d=>d?`${p2(d.getDate())}/${p2(d.getMonth()+1)} ${p2(d.getHours())}:${p2(d.getMinutes())}`:'—';
+const fmtD=d=>d?`${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`:'';
+
+drop.addEventListener('click',()=>fileInput.click());
+['dragover','dragenter'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('drag')}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('drag')}));
+drop.addEventListener('drop',ev=>{ if(ev.dataTransfer.files.length) leer(ev.dataTransfer.files[0]); });
+fileInput.addEventListener('change',()=>{ if(fileInput.files.length) leer(fileInput.files[0]); fileInput.value=''; });
+
+function leer(file){
+  ARCHIVO=file.name;
+  status('Leyendo <b style="margin:0 4px">'+esc(file.name)+'</b>…','work');
+  const r=new FileReader();
+  r.onload=e=>{ try{ procesar(e.target.result); }catch(err){ console.error(err); status('No se pudo leer el archivo: '+esc(err.message),'err'); } };
+  r.onerror=()=>status('Error al abrir el archivo.','err');
+  r.readAsArrayBuffer(file);
+}
+
+function procesar(buf){
+  const wb=XLSX.read(buf,{type:'array',cellDates:true});
+  const ws=wb.Sheets[wb.SheetNames.find(n=>/entrega/i.test(n))||wb.SheetNames[0]];
+  const filas=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
+  const hi=filas.findIndex(f=>f.some(c=>norm(c)==='nombre del cliente'));
+  if(hi<0){ status('No encontré la columna <b>Nombre del Cliente</b>. ¿Es el Excel de entregas?','err'); return; }
+  const H=filas[hi].map(norm), col=n=>H.indexOf(n);
+  const C={cliente:col('nombre del cliente'),estado:col('estado'),guia:col('id de orden'),orden:col('numero de orden'),
+    creada:col('fecha de creacion'),ciudad:col('ciudad'),localidad:col('localidad'),dest:col('nombre del destinatario')};
+  if(C.estado<0){ status('No encontré la columna <b>Estado</b>.','err'); return; }
+  DATA=filas.slice(hi+1).filter(f=>norm(f[C.estado])==='guia generada').map(f=>({
+    cliente:String(f[C.cliente]||'Sin cliente').trim(), guia:C.guia>=0?String(f[C.guia]||'').trim():'',
+    orden:C.orden>=0?String(f[C.orden]||'').trim():'', creada:C.creada>=0?fecha(f[C.creada]):null,
+    destino:[C.localidad>=0?f[C.localidad]:'',C.ciudad>=0?f[C.ciudad]:''].filter(Boolean).join(', '),
+    dest:C.dest>=0?String(f[C.dest]||'').trim():''
+  }));
+  const m=new Map();
+  DATA.forEach(x=>{ const k=norm(x.cliente); if(!m.has(k)) m.set(k,{cliente:x.cliente,items:[]}); m.get(k).items.push(x); });
+  GRUPOS=[...m.values()].map(g=>{ g.items.sort((a,b)=>(a.creada||0)-(b.creada||0)); return g; })
+    .sort((a,b)=>b.items.length-a.items.length||a.cliente.localeCompare(b.cliente));
+  pintar();
+}
+
+function pintar(){
+  $('#out').style.display='block';
+  $('#s-cli').textContent=nf(GRUPOS.length);
+  $('#s-gui').textContent=nf(DATA.length);
+  const fs=DATA.map(x=>x.creada).filter(Boolean).sort((a,b)=>a-b);
+  $('#t-sub').textContent=(ARCHIVO?ARCHIVO+' · ':'')+(fs.length?`guías creadas del ${fmtD(fs[0])} al ${fmtD(fs[fs.length-1])}`:'');
+  if(!GRUPOS.length){
+    status('No hay envíos en <b>Guía Generada</b> en este archivo: no hay nada que recolectar.','ok');
+    $('#tbl tbody').innerHTML='<tr><td colspan="2" style="text-align:center;color:var(--muted);padding:26px">Sin recolectas pendientes 🎉</td></tr>';
+    $('#tbl tfoot').innerHTML=''; return;
+  }
+  status(`Listo: ${nf(DATA.length)} guía${DATA.length===1?'':'s'} generada${DATA.length===1?'':'s'} de ${nf(GRUPOS.length)} cliente${GRUPOS.length===1?'':'s'}. Tocá un cliente para ver sus guías.`,'ok');
+  $('#tbl tbody').innerHTML=GRUPOS.map((g,i)=>`
+    <tr class="cli" data-i="${i}"><td><span class="car">›</span> ${esc(g.cliente)}</td><td class="num"><span class="big">${nf(g.items.length)}</span></td></tr>
+    <tr class="det" data-d="${i}" hidden><td colspan="2">
+      <table><thead><tr><th>Guía</th><th>Orden</th><th>Destinatario</th><th>Destino</th><th>Creada</th></tr></thead>
+      <tbody>${g.items.map(x=>`<tr><td>${esc(x.guia||'—')}</td><td>${esc(x.orden||'—')}</td><td>${esc(x.dest||'—')}</td><td>${esc(x.destino||'—')}</td><td>${fmtDT(x.creada)}</td></tr>`).join('')}</tbody></table>
+      <textarea class="guias" readonly>${esc(g.items.map(x=>x.guia).filter(Boolean).join(','))}</textarea>
+      <button class="btn btn-ghost copy" data-c="${i}" style="width:auto">Copiar ${nf(g.items.length)} guía${g.items.length===1?'':'s'}</button>
+    </td></tr>`).join('');
+  $('#tbl tfoot').innerHTML=`<tr><td>Total</td><td class="num">${nf(DATA.length)}</td></tr>`;
+}
+
+async function copiar(txt,btn){
+  try{ await navigator.clipboard.writeText(txt); }
+  catch{ const t=document.createElement('textarea'); t.value=txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  const o=btn.textContent; btn.textContent='✓ Copiado'; setTimeout(()=>btn.textContent=o,1500);
+}
+$('#tbl').addEventListener('click',e=>{
+  const c=e.target.closest('[data-c]');
+  if(c){ const g=GRUPOS[+c.dataset.c]; copiar(g.items.map(x=>x.guia).filter(Boolean).join(','),c); return; }
+  const tr=e.target.closest('tr.cli'); if(!tr) return;
+  const d=$(`tr.det[data-d="${tr.dataset.i}"]`); d.hidden=!d.hidden; tr.classList.toggle('open',!d.hidden);
+});
+$('#btn-copy').addEventListener('click',e=>copiar(
+  'Recolectas del día\n'+GRUPOS.map(g=>`${g.cliente}: ${g.items.length}`).join('\n')+`\nTotal: ${DATA.length} guías`, e.currentTarget));
+$('#btn-xlsx').addEventListener('click',()=>{
+  const wb=XLSX.utils.book_new();
+  const res=GRUPOS.map(g=>({Cliente:g.cliente,'Guías':g.items.length})); res.push({Cliente:'Total','Guías':DATA.length});
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(res),'Resumen');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(GRUPOS.flatMap(g=>g.items.map(x=>({Cliente:g.cliente,'Guía':x.guia,Orden:x.orden,Destinatario:x.dest,Destino:x.destino,Creada:fmtDT(x.creada)})))),'Detalle');
+  const h=new Date(); XLSX.writeFile(wb,`Recolectas_${h.getFullYear()}-${p2(h.getMonth()+1)}-${p2(h.getDate())}.xlsx`);
+});
+
+$('#logout').addEventListener('click',e=>{ e.preventDefault(); window.dropperAuth.signOut(); });
+(async function init(){
+  const guard=await window.dropperAuth.requireSession();
+  if(guard===null) return;
+  if(guard.previewMode){ $('#notice').classList.add('show'); return; }
+  window.dropperNav.setUser(guard.user.email||'');
+})();
+</script>
+<script src="assets/js/sistema.js"></script>
+</body>
+</html>
