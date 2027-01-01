@@ -6,6 +6,7 @@
 //   POST { accion: "conectar", empresa, usuario, clave }    -> prueba en la SAT y, si entra, guarda (cifrada)
 //   POST { accion: "desconectar", empresa }                 -> quita la empresa (sus documentos quedan)
 //   POST { accion: "importar", empresa, desde, hasta }      -> lee la SAT y guarda en sat_documentos
+//   POST { accion: "detalle", empresa, tipo_op, uuid }       -> conceptos de la factura (XML); se guarda
 // Cada empresa (una por NIT) tiene su propia conexión y sus propios documentos.
 //
 // Solo administradores (public.is_asis_admin()). Igual que en SEFE, el usuario
@@ -17,6 +18,7 @@
 // que un administrador vuelva a conectar (la SAT bloquea usuarios).
 // ============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
+import xml2js from "npm:xml2js@0.6.2";
 
 // ================= Lectura de la SAT (antes sat.ts) =================
 // =============================================================
@@ -452,6 +454,70 @@ async function documentosSAT({ usuario, clave, desde, hasta, tipos = ['R', 'E'],
 }
 
 
+// ── Detalle de una factura (XML) ─────────────────────────────
+// Adaptado de SEFE (sat.js → leerXML / detalleFactura).
+const _nodo = (o, ...ruta) => ruta.reduce((x, k) => (x && typeof x === 'object' ? [].concat(x[k])[0] : undefined), o);
+const _valor = v => { const x = [].concat(v)[0]; return x == null ? '' : String(typeof x === 'object' ? x._ || '' : x).trim(); };
+const _num = v => { const n = parseFloat(_valor(v).replace(/,/g, '')); return Number.isFinite(n) ? n : null; };
+
+// Del XML FEL a renglones: qué cobraron, cuánto y a qué precio (con IVA).
+async function leerXML(xml, uuid) {
+  let d;
+  try { d = await xml2js.parseStringPromise(String(xml).replace(/^\uFEFF/, '').trim(), { tagNameProcessors: [xml2js.processors.stripPrefix], explicitArray: false }); }
+  catch (_) { return null; }
+  const dte = _nodo(d, 'GTDocumento', 'SAT', 'DTE');
+  const emision = _nodo(dte, 'DatosEmision');
+  const items = [].concat(_nodo(emision, 'Items') ? _nodo(emision, 'Items').Item || [] : []);
+  if (!items.length) return null;
+  // Que sea la factura que se pidió y no otra.
+  const aut = _valor(_nodo(dte, 'Certificacion', 'NumeroAutorizacion')).toUpperCase();
+  if (uuid && aut && aut !== String(uuid).toUpperCase()) return null;
+  const adenda = _nodo(d, 'GTDocumento', 'SAT', 'Adenda');
+  return {
+    items: items.map((i, n) => ({
+      linea: Number(i.$ && i.$.NumeroLinea) || n + 1,
+      servicio: !!(i.$ && i.$.BienOServicio === 'S'),
+      cantidad: _num(i.Cantidad), unidad: _valor(i.UnidadMedida) || null, descripcion: _valor(i.Descripcion),
+      precio: _num(i.PrecioUnitario), descuento: _num(i.Descuento) || 0, total: _num(i.Total),
+    })),
+    direccion_emisor: _valor(_nodo(emision, 'Emisor', 'DireccionEmisor', 'Direccion')) || null,
+    nombre_comercial: (_nodo(emision, 'Emisor', '$') || {}).NombreComercial || null,
+    adenda: adenda && typeof adenda === 'object'
+      ? Object.entries(adenda).filter(([k]) => k !== '$').map(([k, v]) => k + ': ' + _valor(v)).filter(x => !/:\s*$/.test(x)).slice(0, 10)
+      : [],
+  };
+}
+
+// Entra y baja el XML de UN documento, como el botón "Archivo XML" de la
+// página de la SAT. `factura` es la fila original de la lista (`crudo`),
+// `tipo` 'R' (recibido) o 'E' (emitido). Si la SAT no lo entrega, no se reintenta.
+async function detalleDTE({ usuario, clave, factura, tipo }) {
+  const sesion = new Sesion();
+  const secretos = [clave, usuario];
+  const inicio = await ingresar(sesion, usuario, clave);
+  const token = await abrirConsulta(sesion, inicio, secretos);
+  secretos.push(token);
+  const { columnCount, receptorTipoEspecial, ...fila } = factura || {}; // la página no manda estos dos
+  const dia = _ddmmaaaa(_fechaISO(fila.fechaEmision) || '');
+  const q = new URLSearchParams({
+    tipoOperacion: tipo === 'E' ? 'E' : 'R', establecimiento: '', tipoDte: '', noAutorizacion: '', nitIdReceptor: '', estadoDte: '',
+    serie: '', numero: '', moneda: '', montoTotalRangoIni: '', montoTotalRangoFinal: '', impuesto: '',
+    nitCertificador: '', resultado: '', fechaEmisionIni: dia, fechaEmisionFinal: dia,
+  });
+  const r = await sesion.pedir('POST', URL_CONSULTA + '/xml?' + q, {
+    datos: JSON.stringify([fila]),
+    cabeceras: { Authorization: token, 'X-Capt': '', 'Content-Type': 'application/json', Accept: 'application/json, text/plain, */*' },
+  });
+  const detalle = r.estado === 200 ? await leerXML(r.html, fila.numeroUuid || fila.uuid) : null;
+  if (!detalle) {
+    const limite = r.estado === 400 || r.estado === 403;
+    throw new ErrorSAT('detalle', limite ? 'La SAT no entregó el detalle (' + r.estado + '). Puede que esté pidiendo captcha; se detuvo. Probá más tarde.'
+      : 'Se pudo entrar a la SAT, pero no entregó el detalle de este documento (' + r.estado + ').',
+    { ..._diagnostico('xml', r, secretos), empieza: String(r.html).slice(0, 5).replace(/[^\x20-\x7e]/g, '.') });
+  }
+  return detalle;
+}
+
 // ================= Función =================
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -580,6 +646,36 @@ Deno.serve(async (req) => {
       const { error } = await admin.from("sat_estado").delete().eq("empresa", empresa);
       if (error) throw new Error(sqlMsg(error.message));
       return json({ ok: true });
+    }
+    if (body.accion === "detalle") {
+      const tipo = body.tipo_op === "E" ? "E" : "R", uuid = String(body.uuid ?? "").toUpperCase();
+      if (!uuid) throw new Error("Documento no válido.");
+      const { data: doc, error: de } = await admin.from("sat_documentos").select("crudo,detalle").eq("empresa", empresa).eq("tipo_op", tipo).eq("uuid", uuid).maybeSingle();
+      if (de) throw new Error(/detalle/i.test(de.message) ? SQL_FALTA : de.message);
+      if (!doc) throw new Error("Ese documento no está guardado.");
+      if (doc.detalle) return json({ ok: true, detalle: doc.detalle });
+      const e = await leerEstado(empresa);
+      if (!e.clave_cifrada) throw new Error("Primero conectá la SAT de " + empresa + ".");
+      if (DETENIDOS.includes(e.estado)) throw new Error((e.mensaje || "La SAT no dejó entrar.") + " Volvé a conectar con el usuario y la contraseña correctos.");
+      if (e.pausa_hasta && Date.parse(e.pausa_hasta) > Date.now()) throw new Error("La SAT no entregó el último detalle. Esperá unos 10 minutos antes de probar otra vez, para que no pida captcha.");
+      let clave = "";
+      try { clave = await descifrar(e.clave_cifrada); }
+      catch { throw new Error("La contraseña guardada ya no se puede leer. Volvé a conectar la SAT."); }
+      try {
+        const detalle = await detalleDTE({ usuario: e.usuario, clave, factura: doc.crudo, tipo });
+        const { error: ge } = await admin.from("sat_documentos").update({ detalle }).eq("empresa", empresa).eq("tipo_op", tipo).eq("uuid", uuid);
+        if (ge) throw new Error("No se pudo guardar el detalle: " + ge.message);
+        return json({ ok: true, detalle });
+      } catch (err) {
+        if (!(err instanceof ErrorSAT)) throw err;
+        // Solo un problema para ENTRAR detiene la conexión; si falla el XML, la lista sigue.
+        const paro = DETENIDOS.includes(err.tipo);
+        await guardarEstado(empresa, {
+          pausa_hasta: new Date(Date.now() + 10 * 60000).toISOString(), diagnostico: err.diagnostico,
+          ...(paro ? { estado: err.tipo, mensaje: err.message } : {}),
+        });
+        throw err;
+      }
     }
     if (body.accion === "importar") {
       const { desde, hasta } = body;
