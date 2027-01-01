@@ -398,7 +398,7 @@ const fmtWhen=iso=>iso?new Date(iso).toLocaleDateString('es-GT',{day:'2-digit',m
 const iso=d=>{ const p=x=>String(x).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
 const today=()=>iso(new Date());
 const haceDias=n=>{ const d=new Date(); d.setDate(d.getDate()-n); return iso(d); };
-function status(el,type,msg){ el.className='status show '+type; el.innerHTML=(type==='work'?'<span class="spin"></span>':'')+msg; if(type==='ok') setTimeout(()=>el.classList.remove('show'),3500); }
+function status(el,type,msg){ el.className='status show '+type; el.innerHTML=(type==='work'?'<span class="spin"></span>':'')+'<span>'+msg+'</span>'; if(type==='ok') setTimeout(()=>el.classList.remove('show'),3500); }
 function dbErr(e){ const m=(e&&e.message)||String(e); if(/cuadre_|relation|schema cache|does not exist|column/i.test(m)) return 'A la base de datos le falta una actualización de Cuadres. Corré el último archivo de <b>supabase/migrations</b> en el SQL Editor de Supabase. ('+esc(m)+')'; return 'Error: '+esc(m); }
 const needLogin=el=>{ if(PREVIEW||!window.sb){ status(el,'err','Iniciá sesión para usar esta parte.'); return true; } return false; };
 async function upd(tabla,id,patch,stEl){

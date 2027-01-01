@@ -54,8 +54,16 @@
 .topbar .nav-links a.nav-temu.active{background:rgba(232,130,12,.28);color:#fff}
 .topbar .nav-links a.nav-temu i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#E8820C;margin-right:6px;vertical-align:1px}
 @media (max-width:760px){
+  .topbar{flex-wrap:wrap!important;gap:8px 10px!important;padding:10px 12px!important;margin-bottom:16px!important}
+  .topbar .brand img{height:24px!important}
+  .topbar .nav{flex:1 1 100%!important;min-width:0!important;flex-wrap:nowrap!important;gap:8px!important}
+  .topbar .nav-links{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;flex:1;min-width:0;-webkit-overflow-scrolling:touch}
+  .topbar .nav-links::-webkit-scrollbar{display:none}
+  .topbar .nav-links>a,.nav-grp>button{white-space:nowrap;padding:6px 10px!important;font-size:.82rem!important}
+  .topbar .nav-sep,.topbar .nav-av{display:none!important}
+  .topbar .nav-logout{padding:5px 9px;font-size:.75rem;flex:none}
   .nav-grp{position:static}
-  .nav-pan{left:12px;right:12px;top:auto;margin-top:8px;min-width:0}
+  .nav-pan{left:10px;right:10px;top:calc(100% + 6px);min-width:0}
   .topbar .nav-links .nav-pan a{white-space:normal}
 }`;
 

@@ -80,7 +80,7 @@ a:hover{text-decoration:underline}
   border-radius:9px;padding:6px 12px;text-decoration:none;transition:.15s ease;white-space:nowrap}
 .topbar .nav-logout:hover{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.4)}
 
-.tabs{display:inline-flex;background:var(--white);border:1px solid var(--line);border-radius:11px;padding:4px;gap:4px;box-shadow:var(--shadow)}
+.tabs{display:inline-flex;background:var(--white);border:1px solid var(--line);border-radius:11px;padding:4px;gap:4px;flex-wrap:wrap;max-width:100%;box-shadow:var(--shadow)}
 .tabs button{font-family:inherit;font-size:.88rem;font-weight:600;color:var(--muted);background:none;border:none;
   border-radius:8px;padding:8px 16px;cursor:pointer;transition:.15s ease}
 .tabs button:hover{color:var(--green-dk)}
