@@ -199,7 +199,7 @@
   <!-- ================= 1 · SUBIR RUTA ================= -->
   <section id="v-ruta">
     <div class="drop" id="drop">
-      <input type="file" id="file" accept=".xlsx,.xls">
+      <input type="file" id="file" accept=".xlsx,.xls" data-sistema>
       <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
       <h2>Subí el Excel de la ruta, tal cual lo baja el sistema</h2>
       <p>Si corregiste algo en el sistema, volvé a bajarlo y subilo otra vez: se actualiza ese día sin perder lo ya cuadrado.</p>
@@ -876,5 +876,6 @@ $('#logout').addEventListener('click',e=>{ e.preventDefault(); window.dropperAut
   PREVIEW=false; USER=guard.user; window.dropperNav.setUser(guard.user.email||''); contar();
 })();
 </script>
+<script src="assets/js/sistema.js"></script>
 </body>
 </html>
