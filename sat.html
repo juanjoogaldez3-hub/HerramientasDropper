@@ -30,7 +30,14 @@
   .cform p.sm{flex-basis:100%;margin:0;color:var(--muted);font-size:.86rem}
   .cform label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:600;color:var(--muted)}
   .cform input{font:inherit;padding:8px 10px;border:1px solid #cfdcd2;border-radius:9px;min-width:200px;background:#fff}
-  .cform .btn{width:auto}.cform .msg{flex-basis:100%;margin-top:0}
+  .cform .btn{width:auto}
+  .cform label[hidden]{display:none}
+  .emps{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .emps button{font:inherit;font-size:.86rem;font-weight:700;padding:8px 14px;border-radius:11px;border:1px solid #cfe3d4;background:#fff;color:var(--green-dk);cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+  .emps button.on{background:var(--green-dk);color:#fff;border-color:var(--green-dk)}
+  .emps button i{width:8px;height:8px;border-radius:50%;background:#c3ccc5}
+  .emps button i.ok{background:#41AC3A}.emps button i.warn{background:#E8820C}.emps button i.err{background:#d64545}
+  .emps button.add{border-style:dashed;font-weight:600}.cform .msg{flex-basis:100%;margin-top:0}
   @media (max-width:640px){ .cform label,.cform input{width:100%;min-width:0} .c-acc{margin-left:0} }
   .pres{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
   .pres button{font:inherit;font-size:.82rem;font-weight:600;padding:6px 11px;border-radius:9px;border:1px solid #cfe3d4;background:#fff;color:var(--green-dk);cursor:pointer}
@@ -79,19 +86,22 @@
   <div class="page-head">
     <div>
       <h2>Documentos SAT</h2>
-      <div class="sub">Facturas y demás DTE de Dropper en la Agencia Virtual: las que le emiten (<b>recibidos</b>) y las que Dropper emite (<b>emitidos</b>).</div>
+      <div class="sub">Facturas y demás DTE en la Agencia Virtual, por empresa (un NIT cada una): las que le emiten (<b>recibidos</b>) y las que emite (<b>emitidos</b>).</div>
     </div>
   </div>
 
   <div class="card noadmin" id="noadmin">Solo un administrador puede ver los documentos de la SAT.</div>
 
   <div id="app">
+    <div class="emps" id="emps"></div>
+
     <div class="card">
       <div class="conn"><span class="dot" id="c-dot"></span><b id="c-tit">Revisando la conexión con la SAT…</b>
         <span class="c-acc" id="c-acc" hidden><button class="btn btn-ghost" id="btn-cambiar">Cambiar usuario</button><button class="btn btn-ghost" id="btn-desc">Desconectar</button></span>
         <span class="sm" id="c-sub"></span></div>
       <form class="cform" id="cform" hidden autocomplete="off">
         <p class="sm">Usuario y contraseña de la <b>Agencia Virtual</b> de la SAT de Dropper. Se prueban en la SAT y, si entra, la contraseña queda guardada <b>cifrada</b>: nadie la puede ver, ni desde esta página.</p>
+        <label id="l-emp" hidden>Nombre de la empresa<input id="c-emp" maxlength="40" placeholder="Ej.: Dropper Express"></label>
         <label>Usuario<input id="c-user" autocomplete="off" spellcheck="false" required></label>
         <label>Contraseña<input id="c-pass" type="password" autocomplete="new-password" required></label>
         <button class="btn btn-primary" id="btn-con" type="submit">Conectar</button>
@@ -170,40 +180,68 @@ function decir(cls,t){const m=$('#msg');m.className='msg show '+cls;m.textConten
 // ---------- Conexión ----------
 const ESTADOS={conectada:['ok','Conectada con la SAT'],captcha:['warn','La SAT pidió captcha'],red:['warn','La SAT no respondió'],cambio:['warn','La SAT cambió su página'],datos:['warn','La consulta no respondió bien'],
   rechazada:['err','La SAT rechazó el usuario o la contraseña'],bloqueado:['err','La SAT bloqueó el usuario'],codigo:['err','La SAT pide código de verificación']};
-let CONECTADA=false;
+let CONECTADA=false, EMPS=[], EMP=localStorage.getItem('sat_empresa')||'', NUEVA=false;
+const DEF_EMP='Dropper';
+function colorDe(e){ if(!e.conectada) return ''; return e.detenida?'err':((ESTADOS[e.estado]||['ok'])[0]); }
+function pintarEmps(){
+  $('#emps').innerHTML=EMPS.map(e=>`<button data-e="${esc(e.empresa)}" class="${e.empresa===EMP&&!NUEVA?'on':''}"><i class="${colorDe(e)}"></i>${esc(e.empresa)}</button>`).join('')
+    +`<button class="add${NUEVA?' on':''}" data-add="1">+ Agregar empresa</button>`;
+}
+$('#emps').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  if(b.dataset.add){ NUEVA=true; pintarEmps(); pintarSel(); return; }
+  NUEVA=false; EMP=b.dataset.e; localStorage.setItem('sat_empresa',EMP); pintarEmps(); pintarSel(); cargar();
+});
 async function estado(){
   try{
     const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'estado'}});
     if(error) throw error; if(!data?.ok) throw new Error(data?.error||'Sin respuesta');
-    CONECTADA=data.conectada;
-    if(!data.conectada){ pintarConn('','SAT sin conectar','Poné el usuario y la contraseña de la Agencia Virtual para empezar.'); verForm(true,false); $('#c-acc').hidden=true; return; }
-    const [c,t]=data.detenida?(ESTADOS[data.estado]||['err','La SAT no dejó entrar']):(ESTADOS[data.estado]||['ok','Conectada con la SAT']);
-    const sub=['Usuario '+data.usuario, data.mensaje, data.ultimo_ok?'Última lectura correcta: '+fmtDT(data.ultimo_ok):'', data.detenida?'No se va a reintentar: volvé a conectar con la contraseña correcta.':''].filter(Boolean).join(' · ');
-    pintarConn(c,t,sub); $('#c-acc').hidden=false; verForm(data.detenida,true);
+    EMPS=data.empresas||[];
+    if(!EMPS.some(e=>e.empresa===EMP)) EMP=EMPS[0]?.empresa||'';
+    if(!EMPS.length) NUEVA=true;
+    pintarEmps(); pintarSel();
   }catch(e){
     const t=String(e.message||e);
     pintarConn('err','No se pudo consultar la conexión', /not found|404|Failed to send/i.test(t)?'Falta desplegar la función dropper-sat en Supabase.':t);
   }
 }
-function verForm(ver,cancelable){ $('#cform').hidden=!ver; $('#btn-cancel').hidden=!cancelable; if(ver) setTimeout(()=>$('#c-user').focus(),0); }
+function pintarSel(){
+  const e=EMPS.find(x=>x.empresa===EMP);
+  $('#l-emp').hidden=!NUEVA;
+  if(NUEVA||!e){
+    CONECTADA=false;
+    pintarConn('', EMPS.length?'Nueva empresa':'SAT sin conectar', 'Poné el nombre de la empresa y el usuario y la contraseña de su Agencia Virtual.');
+    if(!EMPS.length) $('#c-emp').value=$('#c-emp').value||DEF_EMP;
+    $('#c-acc').hidden=true; verForm(true, EMPS.length>0); return;
+  }
+  CONECTADA=e.conectada;
+  const [c,t]=e.detenida?(ESTADOS[e.estado]||['err','La SAT no dejó entrar']):(ESTADOS[e.estado]||['ok','Conectada con la SAT']);
+  const sub=[e.empresa+' · usuario '+e.usuario, e.mensaje, e.ultimo_ok?'Última lectura correcta: '+fmtDT(e.ultimo_ok):'', e.detenida?'No se va a reintentar: volvé a conectar con la contraseña correcta.':''].filter(Boolean).join(' · ');
+  pintarConn(c,t,sub); $('#c-acc').hidden=false; verForm(e.detenida,true);
+}
+function verForm(ver,cancelable){ $('#cform').hidden=!ver; $('#btn-cancel').hidden=!cancelable; if(ver) setTimeout(()=>(NUEVA?$('#c-emp'):$('#c-user')).focus(),0); }
 $('#btn-cambiar').addEventListener('click',()=>verForm(true,true));
-$('#btn-cancel').addEventListener('click',()=>{verForm(false);$('#c-pass').value='';});
+$('#btn-cancel').addEventListener('click',()=>{ $('#c-pass').value=''; if(NUEVA){NUEVA=false;pintarEmps();pintarSel();} else verForm(false); });
 $('#btn-desc').addEventListener('click',async()=>{
-  if(!confirm('¿Desconectar la SAT? Se borra el usuario y la contraseña guardados; los documentos ya importados se quedan.')) return;
-  const {data}=await sb.functions.invoke('dropper-sat',{body:{accion:'desconectar'}});
+  if(!confirm(`¿Quitar "${EMP}"? Se borra su usuario y contraseña guardados; los documentos ya importados se quedan.`)) return;
+  const {data}=await sb.functions.invoke('dropper-sat',{body:{accion:'desconectar',empresa:EMP}});
   if(!data?.ok) return alert(data?.error||'No se pudo desconectar.');
-  estado();
+  EMP=''; await estado(); cargar();
 });
 $('#cform').addEventListener('submit',async e=>{
   e.preventDefault();
   const m=$('#c-msg'), b=$('#btn-con'), usuario=$('#c-user').value.trim(), clave=$('#c-pass').value;
+  const empresa=NUEVA?$('#c-emp').value.trim():EMP;
+  if(!empresa){ m.className='msg show err'; m.textContent='Poné el nombre de la empresa.'; return; }
+  if(NUEVA&&EMPS.some(x=>x.empresa.toLowerCase()===empresa.toLowerCase())){ m.className='msg show err'; m.textContent='Ya hay una empresa con ese nombre. Elegila arriba y tocá “Cambiar usuario”.'; return; }
   if(!usuario||!clave) return;
   b.disabled=true; m.className='msg show work'; m.textContent='Probando en la Agencia Virtual y leyendo los últimos 30 días… puede tardar un minuto.';
   try{
-    const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'conectar',usuario,clave}});
+    const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'conectar',empresa,usuario,clave}});
     if(error) throw error; if(!data?.ok) throw new Error(data?.error||'La SAT no respondió.');
     m.className='msg show ok';
-    m.textContent=`✓ Conectada. Se importaron ${data.recibidos} recibidos y ${data.emitidos} emitidos de los últimos 30 días.`;
+    m.textContent=`✓ ${data.empresa} conectada. Se importaron ${data.recibidos} recibidos y ${data.emitidos} emitidos de los últimos 30 días.`;
+    EMP=data.empresa; NUEVA=false; localStorage.setItem('sat_empresa',EMP); $('#c-emp').value=''; $('#c-user').value='';
     [$('#f-desde').value,$('#f-hasta').value]=[data.desde,data.hasta]; $$('#pres button').forEach(x=>x.classList.toggle('on',x.dataset.p==='30'));
     await estado(); await cargar(); setTimeout(()=>{m.className='msg';},8000);
   }catch(err){ const t=String(err.message||err); m.className='msg show err'; m.textContent=/not found|404|Failed to send/i.test(t)?'Falta desplegar la función dropper-sat en Supabase.':t; }
@@ -214,9 +252,10 @@ function pintarConn(c,t,s){ $('#c-dot').className='dot '+c; $('#c-tit').textCont
 // ---------- Datos guardados ----------
 async function cargar(){
   const d=$('#f-desde').value,h=$('#f-hasta').value; if(!d||!h) return;
+  if(!EMP){ DOCS=[]; pintar(); return; }
   const {data,error}=await sb.from('sat_documentos').select('tipo_op,uuid,serie,numero,tipo_dte,fecha,nit_emisor,nombre_emisor,nit_receptor,nombre_receptor,moneda,total,anulada')
-    .gte('fecha',d).lte('fecha',h).order('fecha',{ascending:false}).limit(5000);
-  if(error){ decir('err', /relation|does not exist/i.test(error.message)?'Falta correr el SQL de Documentos SAT en Supabase.':error.message); return; }
+    .eq('empresa',EMP).gte('fecha',d).lte('fecha',h).order('fecha',{ascending:false}).limit(5000);
+  if(error){ decir('err', /relation|does not exist|empresa/i.test(error.message)?'Falta correr el SQL de Documentos SAT (varias empresas) en Supabase.':error.message); return; }
   DOCS=data||[]; pintar();
 }
 function pintar(){
@@ -245,12 +284,12 @@ $('#btn-imp').addEventListener('click',async()=>{
   const desde=$('#f-desde').value,hasta=$('#f-hasta').value;
   if(!desde||!hasta||desde>hasta) return decir('err','Revisá las fechas.');
   if((Date.parse(hasta)-Date.parse(desde))/864e5>31) return decir('err','Pedí como máximo un mes a la vez.');
-  if(!CONECTADA) return decir('err','Primero conectá la SAT con el usuario y la contraseña.');
+  if(!CONECTADA||NUEVA) return decir('err','Primero elegí una empresa conectada, o conectá una con su usuario y contraseña.');
   const b=$('#btn-imp'); b.disabled=true; decir('work','Entrando a la Agencia Virtual de la SAT… puede tardar un minuto.');
   try{
-    const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'importar',desde,hasta}});
+    const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'importar',empresa:EMP,desde,hasta}});
     if(error) throw error; if(!data?.ok) throw new Error(data?.error||'La SAT no respondió.');
-    decir('ok',`✓ Importado de la SAT: ${data.recibidos} recibido${data.recibidos===1?'':'s'} y ${data.emitidos} emitido${data.emitidos===1?'':'s'} (${fmtD(desde)} al ${fmtD(hasta)}).`);
+    decir('ok',`✓ ${data.empresa}: importado de la SAT, ${data.recibidos} recibido${data.recibidos===1?'':'s'} y ${data.emitidos} emitido${data.emitidos===1?'':'s'} (${fmtD(desde)} al ${fmtD(hasta)}).`);
     await cargar();
   }catch(e){ const t=String(e.message||e); decir('err',/not found|404|Failed to send/i.test(t)?'Falta desplegar la función dropper-sat en Supabase.':t); }
   finally{ b.disabled=false; estado(); }
@@ -264,7 +303,7 @@ $('#btn-xlsx').addEventListener('click',()=>{
       'NIT emisor':x.nit_emisor||'',Emisor:x.nombre_emisor||'','NIT receptor':x.nit_receptor||'',Receptor:x.nombre_receptor||'',Moneda:x.moneda||'',Total:+x.total||0,Estado:x.anulada?'Anulada':'Vigente'}));
     XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.length?rows:[{Fecha:'Sin documentos'}]),nom);
   }
-  XLSX.writeFile(wb,`SAT_Dropper_${$('#f-desde').value}_a_${$('#f-hasta').value}.xlsx`);
+  XLSX.writeFile(wb,`SAT_${EMP.replace(/[^A-Za-z0-9]+/g,'_')}_${$('#f-desde').value}_a_${$('#f-hasta').value}.xlsx`);
 });
 
 // ---------- Sesión ----------
@@ -276,7 +315,7 @@ $('#logout').addEventListener('click',e=>{e.preventDefault();window.dropperAuth.
   window.dropperNav.setUser(guard.user.email||'');
   const {data:esAdmin}=await sb.rpc('is_asis_admin');
   if(!esAdmin){ $('#app').style.display='none'; $('#noadmin').style.display='block'; return; }
-  estado(); cargar();
+  await estado(); cargar();
 })();
 </script>
 </body>
