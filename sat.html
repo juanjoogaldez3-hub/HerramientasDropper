@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Documentos SAT · Herramientas Dropper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/app.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/supabaseClient.js"></script>
+<script src="assets/js/auth-guard.js"></script>
+<script src="assets/js/brand.js"></script>
+<script src="assets/js/nav.js"></script>
+<style>
+  .card{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 18px;margin-bottom:14px}
+  .conn{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .dot{width:10px;height:10px;border-radius:50%;background:#c3ccc5;flex:none}
+  .dot.ok{background:#41AC3A;box-shadow:0 0 0 3px rgba(65,172,58,.18)}
+  .dot.warn{background:#E8820C;box-shadow:0 0 0 3px rgba(232,130,12,.18)}
+  .dot.err{background:#b42318;box-shadow:0 0 0 3px rgba(180,35,24,.15)}
+  .conn b{font-family:'Sora',sans-serif}
+  .conn .sm{color:var(--muted);font-size:.84rem;flex-basis:100%}
+  .pres{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .pres button{font:inherit;font-size:.82rem;font-weight:600;padding:6px 11px;border-radius:9px;border:1px solid #cfe3d4;background:#fff;color:var(--green-dk);cursor:pointer}
+  .pres button.on{background:var(--green-dk);color:#fff;border-color:var(--green-dk)}
+  .rango{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .rango label{display:inline-flex;align-items:center;gap:6px;font-size:.86rem;font-weight:600;color:var(--muted)}
+  .rango input[type=date]{font:inherit;padding:7px 9px;border:1px solid #cfdcd2;border-radius:9px;background:#fff}
+  .rango .btn{width:auto}
+  .msg{font-size:.86rem;margin-top:10px;display:none}
+  .msg.show{display:block}
+  .msg.err{color:#b42318}.msg.ok{color:var(--green-dk)}.msg.work{color:var(--muted)}
+  .bar2{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:18px 0 12px}
+  .bar2 .right{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .bar2 input[type=search]{font:inherit;padding:8px 11px;border:1px solid #cfdcd2;border-radius:10px;min-width:220px;background:#fff}
+  .bar2 label.chk{display:inline-flex;align-items:center;gap:6px;font-size:.84rem;color:var(--muted)}
+  .bar2 .btn{width:auto}
+  .summary{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+  .tbl-wrap{overflow-x:auto}
+  table.hist td.num,table.hist th.num{text-align:right;white-space:nowrap}
+  table.hist td.nw{white-space:nowrap}
+  table.hist .sm{display:block;font-size:.74rem;color:var(--muted)}
+  tr.anul td{color:#98a39b;text-decoration:line-through}
+  tr.anul td.est{text-decoration:none}
+  .pill{display:inline-block;font-size:.72rem;font-weight:700;border-radius:20px;padding:2px 9px;white-space:nowrap}
+  .pill.v{color:#1F7A3D;background:#e6f4ea}.pill.a{color:#b42318;background:#fdecea}
+  .empty{text-align:center;color:var(--muted);padding:26px}
+  .noadmin{display:none}
+  @media (max-width:640px){ .bar2 input[type=search]{min-width:0;flex:1} .bar2 .right{width:100%} .summary .stat{min-width:0} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <a class="brand" href="inicio.html"><img id="brand-logo" alt="Dropper · Herramientas"></a>
+    <nav class="nav">
+      <div class="nav-links"><a href="inicio.html">Inicio</a></div>
+      <span class="nav-sep"></span>
+      <span class="nav-av" id="nav-av"></span>
+      <a href="#" class="nav-logout" id="logout">Salir</a>
+    </nav>
+  </div>
+
+  <div class="notice" id="notice"><b>Modo vista previa.</b> Esta herramienta necesita iniciar sesión.</div>
+
+  <div class="page-head">
+    <div>
+      <h2>Documentos SAT</h2>
+      <div class="sub">Facturas y demás DTE de Dropper en la Agencia Virtual: las que le emiten (<b>recibidos</b>) y las que Dropper emite (<b>emitidos</b>).</div>
+    </div>
+  </div>
+
+  <div class="card noadmin" id="noadmin">Solo un administrador puede ver los documentos de la SAT.</div>
+
+  <div id="app">
+    <div class="card">
+      <div class="conn"><span class="dot" id="c-dot"></span><b id="c-tit">Revisando la conexión con la SAT…</b><span class="sm" id="c-sub"></span></div>
+    </div>
+
+    <div class="card">
+      <div class="pres" id="pres"></div>
+      <div class="rango">
+        <label>Del <input type="date" id="f-desde"></label>
+        <label>al <input type="date" id="f-hasta"></label>
+        <button class="btn btn-ghost" id="btn-ver">Ver guardados</button>
+        <button class="btn btn-primary" id="btn-imp">Importar de SAT</button>
+      </div>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="bar2">
+      <div class="tabs" id="tabs">
+        <button data-t="R" class="active">Recibidos</button>
+        <button data-t="E">Emitidos</button>
+      </div>
+      <div class="right">
+        <input type="search" id="q" placeholder="Buscar nombre, NIT, serie o número…">
+        <label class="chk"><input type="checkbox" id="ver-anul"> Ver anuladas</label>
+        <button class="btn btn-ghost" id="btn-xlsx">Excel</button>
+      </div>
+    </div>
+
+    <div class="summary">
+      <div class="stat"><div class="k">Documentos</div><div class="v" id="s-n">0</div></div>
+      <div class="stat"><div class="k">Total vigente</div><div class="v" id="s-t">Q0.00</div></div>
+      <div class="stat"><div class="k">Anuladas</div><div class="v" id="s-a">0</div></div>
+    </div>
+
+    <div class="panel tbl-wrap">
+      <table class="hist" id="tbl">
+        <thead><tr><th>Fecha</th><th>Documento</th><th id="th-quien">Emisor</th><th class="num">Total</th><th>Estado</th></tr></thead>
+        <tbody><tr><td colspan="5" class="empty">Elegí el período y tocá “Ver guardados” o “Importar de SAT”.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer>Dropper · Smart Delivery — consulta de solo lectura a la Agencia Virtual SAT.</footer>
+</div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm=s=>String(s==null?'':s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const Q=n=>'Q'+Number(n||0).toLocaleString('es-GT',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtD=s=>{const m=String(s||'').match(/(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:'—';};
+const fmtDT=s=>s?new Date(s).toLocaleString('es-GT',{timeZone:'America/Guatemala',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+let TAB='R', DOCS=[];
+
+// ---------- Fechas (hora de Guatemala), atajos como en Temu ----------
+const hoy=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guatemala'}).format(new Date());
+const addDays=(f,n)=>new Date(Date.parse(f+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);
+const lunes=f=>{const wd=new Date(f+'T12:00:00Z').getUTCDay();return addDays(f,-((wd+6)%7));};
+const finMes=f=>addDays(addDays(f.slice(0,8)+'28',4).slice(0,8)+'01',-1);
+const PRES=[['semana','Esta semana'],['pasada','Semana pasada'],['estaq','Esta quincena'],['quincena','Quincena anterior'],['mes','Este mes'],['mesant','Mes anterior'],['30','Últimos 30 días']];
+function preset(p){const h=hoy(),ma=addDays(h.slice(0,8)+'01',-1),d=+h.slice(8,10);
+  if(p==='semana')return[lunes(h),h]; if(p==='pasada'){const l=lunes(h);return[addDays(l,-7),addDays(l,-1)];}
+  if(p==='estaq')return[h.slice(0,8)+(d<=15?'01':'16'),h]; if(p==='quincena')return d<=15?[ma.slice(0,8)+'16',finMes(ma)]:[h.slice(0,8)+'01',h.slice(0,8)+'15'];
+  if(p==='mes')return[h.slice(0,8)+'01',h]; if(p==='mesant')return[ma.slice(0,8)+'01',ma]; return[addDays(h,-29),h];}
+$('#pres').innerHTML=PRES.map(([k,t])=>`<button data-p="${k}"${k==='mes'?' class="on"':''}>${t}</button>`).join('');
+[$('#f-desde').value,$('#f-hasta').value]=preset('mes');
+$('#pres').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  $$('#pres button').forEach(x=>x.classList.toggle('on',x===b)); [$('#f-desde').value,$('#f-hasta').value]=preset(b.dataset.p); cargar();});
+['#f-desde','#f-hasta'].forEach(s=>$(s).addEventListener('change',()=>$$('#pres button').forEach(x=>x.classList.remove('on'))));
+
+function decir(cls,t){const m=$('#msg');m.className='msg show '+cls;m.textContent=t;}
+
+// ---------- Conexión ----------
+const ESTADOS={conectada:['ok','Conectada con la SAT'],captcha:['warn','La SAT pidió captcha'],red:['warn','La SAT no respondió'],cambio:['warn','La SAT cambió su página'],datos:['warn','La consulta no respondió bien'],
+  rechazada:['err','La SAT rechazó el usuario o la contraseña'],bloqueado:['err','La SAT bloqueó el usuario'],codigo:['err','La SAT pide código de verificación']};
+async function estado(){
+  try{
+    const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'estado'}});
+    if(error) throw error; if(!data?.ok) throw new Error(data?.error||'Sin respuesta');
+    if(!data.configurada){ pintarConn('err','Falta configurar la conexión','Agregá los secretos SAT_USUARIO y SAT_CLAVE en Supabase.'); return; }
+    const [c,t]=ESTADOS[data.estado]||['','Lista para importar'];
+    const sub=[data.mensaje, data.ultimo_ok?'Última lectura correcta: '+fmtDT(data.ultimo_ok):'', data.detenida?'No se va a reintentar hasta que cambies la contraseña en los secretos de Supabase.':''].filter(Boolean).join(' · ');
+    pintarConn(c,t,sub);
+  }catch(e){
+    const t=String(e.message||e);
+    pintarConn('err','No se pudo consultar la conexión', /not found|404|Failed to send/i.test(t)?'Falta desplegar la función dropper-sat en Supabase.':t);
+  }
+}
+function pintarConn(c,t,s){ $('#c-dot').className='dot '+c; $('#c-tit').textContent=t; $('#c-sub').textContent=s||''; }
+
+// ---------- Datos guardados ----------
+async function cargar(){
+  const d=$('#f-desde').value,h=$('#f-hasta').value; if(!d||!h) return;
+  const {data,error}=await sb.from('sat_documentos').select('tipo_op,uuid,serie,numero,tipo_dte,fecha,nit_emisor,nombre_emisor,nit_receptor,nombre_receptor,moneda,total,anulada')
+    .gte('fecha',d).lte('fecha',h).order('fecha',{ascending:false}).limit(5000);
+  if(error){ decir('err', /relation|does not exist/i.test(error.message)?'Falta correr el SQL de Documentos SAT en Supabase.':error.message); return; }
+  DOCS=data||[]; pintar();
+}
+function pintar(){
+  $('#th-quien').textContent=TAB==='R'?'Emisor':'Cliente (receptor)';
+  const q=norm($('#q').value.trim()), anul=$('#ver-anul').checked;
+  const base=DOCS.filter(x=>x.tipo_op===TAB);
+  const L=base.filter(x=>(anul||!x.anulada)&&(!q||norm([x.nombre_emisor,x.nit_emisor,x.nombre_receptor,x.nit_receptor,x.serie,x.numero,x.uuid].join(' ')).includes(q)));
+  $('#s-n').textContent=L.length.toLocaleString('es-GT');
+  $('#s-t').textContent=Q(L.filter(x=>!x.anulada).reduce((t,x)=>t+(+x.total||0),0));
+  $('#s-a').textContent=base.filter(x=>x.anulada).length.toLocaleString('es-GT');
+  $('#tbl tbody').innerHTML=L.length?L.map(x=>{
+    const nombre=TAB==='R'?x.nombre_emisor:x.nombre_receptor, nit=TAB==='R'?x.nit_emisor:x.nit_receptor;
+    return `<tr class="${x.anulada?'anul':''}"><td class="nw">${fmtD(x.fecha)}</td>
+      <td class="nw">${esc(x.serie||'')}${x.numero?'-'+esc(x.numero):''}<span class="sm">${esc(x.tipo_dte||'')}</span></td>
+      <td>${esc(nombre||'—')}<span class="sm">NIT ${esc(nit||'—')}</span></td>
+      <td class="num">${x.moneda&&x.moneda!=='GTQ'?esc(x.moneda)+' '+Number(x.total||0).toLocaleString('es-GT',{minimumFractionDigits:2}):Q(x.total)}</td>
+      <td class="est">${x.anulada?'<span class="pill a">Anulada</span>':'<span class="pill v">Vigente</span>'}</td></tr>`;}).join('')
+    :`<tr><td colspan="5" class="empty">${DOCS.length?'Nada coincide con el filtro.':'No hay documentos guardados en este período. Tocá “Importar de SAT”.'}</td></tr>`;
+}
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;TAB=b.dataset.t;$$('#tabs button').forEach(x=>x.classList.toggle('active',x===b));pintar();});
+$('#q').addEventListener('input',pintar); $('#ver-anul').addEventListener('change',pintar);
+$('#btn-ver').addEventListener('click',cargar);
+
+// ---------- Importar ----------
+$('#btn-imp').addEventListener('click',async()=>{
+  const desde=$('#f-desde').value,hasta=$('#f-hasta').value;
+  if(!desde||!hasta||desde>hasta) return decir('err','Revisá las fechas.');
+  if((Date.parse(hasta)-Date.parse(desde))/864e5>31) return decir('err','Pedí como máximo un mes a la vez.');
+  const b=$('#btn-imp'); b.disabled=true; decir('work','Entrando a la Agencia Virtual de la SAT… puede tardar un minuto.');
+  try{
+    const {data,error}=await sb.functions.invoke('dropper-sat',{body:{accion:'importar',desde,hasta}});
+    if(error) throw error; if(!data?.ok) throw new Error(data?.error||'La SAT no respondió.');
+    decir('ok',`✓ Importado de la SAT: ${data.recibidos} recibido${data.recibidos===1?'':'s'} y ${data.emitidos} emitido${data.emitidos===1?'':'s'} (${fmtD(desde)} al ${fmtD(hasta)}).`);
+    await cargar();
+  }catch(e){ const t=String(e.message||e); decir('err',/not found|404|Failed to send/i.test(t)?'Falta desplegar la función dropper-sat en Supabase.':t); }
+  finally{ b.disabled=false; estado(); }
+});
+
+// ---------- Excel ----------
+$('#btn-xlsx').addEventListener('click',()=>{
+  const wb=XLSX.utils.book_new();
+  for(const [t,nom] of [['R','Recibidos'],['E','Emitidos']]){
+    const rows=DOCS.filter(x=>x.tipo_op===t).map(x=>({Fecha:fmtD(x.fecha),Tipo:x.tipo_dte||'',Serie:x.serie||'','Número':x.numero||'',Autorización:x.uuid,
+      'NIT emisor':x.nit_emisor||'',Emisor:x.nombre_emisor||'','NIT receptor':x.nit_receptor||'',Receptor:x.nombre_receptor||'',Moneda:x.moneda||'',Total:+x.total||0,Estado:x.anulada?'Anulada':'Vigente'}));
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.length?rows:[{Fecha:'Sin documentos'}]),nom);
+  }
+  XLSX.writeFile(wb,`SAT_Dropper_${$('#f-desde').value}_a_${$('#f-hasta').value}.xlsx`);
+});
+
+// ---------- Sesión ----------
+$('#logout').addEventListener('click',e=>{e.preventDefault();window.dropperAuth.signOut();});
+(async function init(){
+  const guard=await window.dropperAuth.requireSession();
+  if(guard===null) return;
+  if(guard.previewMode){ $('#notice').classList.add('show'); return; }
+  window.dropperNav.setUser(guard.user.email||'');
+  const {data:esAdmin}=await sb.rpc('is_asis_admin');
+  if(!esAdmin){ $('#app').style.display='none'; $('#noadmin').style.display='block'; return; }
+  estado(); cargar();
+})();
+</script>
+</body>
+</html>
