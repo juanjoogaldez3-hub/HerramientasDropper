@@ -15,14 +15,34 @@
 .sis-bar input[type=date]{font:inherit;padding:6px 8px;border:1px solid #cfdcd2;border-radius:9px;background:#fff}
 .sis-bar button{font:inherit;font-weight:700;padding:8px 14px;border-radius:10px;border:0;background:#1F7A3D;color:#fff;cursor:pointer}
 .sis-bar button:disabled{opacity:.6;cursor:wait}
-.sis-bar .sis-q{display:inline-flex;gap:6px}
-.sis-bar .sis-q button{background:#fff;color:#1F7A3D;border:1px solid #cfe3d4;font-weight:600;padding:6px 10px}
+.sis-bar .sis-q{display:flex;gap:6px;flex-wrap:wrap;flex-basis:100%}
+.sis-bar .sis-q button{background:#fff;color:#1F7A3D;border:1px solid #cfe3d4;font-weight:600;padding:6px 10px;font-size:.82rem}
+.sis-bar .sis-q button.on{background:#1F7A3D;color:#fff;border-color:#1F7A3D}
 .sis-bar .sis-msg{flex-basis:100%;font-size:.82rem;color:#4b5b50}
 .sis-bar .sis-msg.err{color:#b42318}
 .sis-bar .sis-msg.ok{color:#1F7A3D}`;
 
-  // Fecha de hoy en Guatemala (UTC-6)
-  const hoyGT = (dd = 0) => new Date(Date.now() - 6 * 3600e3 + dd * 86400e3).toISOString().slice(0, 10);
+  // Fechas en hora de Guatemala, con los mismos atajos que el Tablero Temu
+  const hoy = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guatemala" }).format(new Date());
+  const addDays = (f, n) => new Date(Date.parse(f + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+  const lunes = (f) => { const wd = new Date(f + "T12:00:00Z").getUTCDay(); return addDays(f, -((wd + 6) % 7)); };
+  const finMes = (f) => addDays(addDays(f.slice(0, 8) + "28", 4).slice(0, 8) + "01", -1);
+  const PRESETS = [
+    ["hoy", "Hoy"], ["ayer", "Ayer"], ["semana", "Esta semana"], ["pasada", "Semana pasada"],
+    ["estaq", "Esta quincena"], ["quincena", "Quincena anterior"], ["mes", "Este mes"], ["mesant", "Mes anterior"], ["30", "Últimos 30 días"],
+  ];
+  function preset(p) {
+    const h = hoy(), mesAnt = addDays(h.slice(0, 8) + "01", -1), dia = Number(h.slice(8, 10));
+    if (p === "hoy") return [h, h];
+    if (p === "ayer") return [addDays(h, -1), addDays(h, -1)];
+    if (p === "semana") return [lunes(h), h];
+    if (p === "pasada") { const l = lunes(h); return [addDays(l, -7), addDays(l, -1)]; }
+    if (p === "estaq") return [h.slice(0, 8) + (dia <= 15 ? "01" : "16"), h];
+    if (p === "quincena") return dia <= 15 ? [mesAnt.slice(0, 8) + "16", finMes(mesAnt)] : [h.slice(0, 8) + "01", h.slice(0, 8) + "15"];
+    if (p === "mes") return [h.slice(0, 8) + "01", h];
+    if (p === "mesant") return [mesAnt.slice(0, 8) + "01", mesAnt];
+    return [addDays(h, -29), h];
+  }
 
   function b64aFile(b64, nombre) {
     const bin = atob(b64), u = new Uint8Array(bin.length);
@@ -37,14 +57,14 @@
     const bar = document.createElement("div");
     bar.className = "sis-bar";
     bar.innerHTML = `<span class="sis-dot"></span><b>Traer del sistema</b>
-      <span class="sis-q"><button type="button" data-d="-1">Ayer</button><button type="button" data-d="0">Hoy</button></span>
+      <span class="sis-q">${PRESETS.map(([k, t]) => `<button type="button" data-p="${k}">${t}</button>`).join("")}</span>
       <label>Del <input type="date" class="sis-desde"></label>
       <label>al <input type="date" class="sis-hasta"></label>
       <button type="button" class="sis-go">Traer Excel</button>
       <span class="sis-msg">Baja el Excel de entregas directo de app.droppergt.com, sin descargarlo ni subirlo.</span>`;
     zona.insertAdjacentElement("afterend", bar);
     const $ = (s) => bar.querySelector(s), msg = $(".sis-msg");
-    $(".sis-desde").value = $(".sis-hasta").value = hoyGT(-1);
+    [$(".sis-desde").value, $(".sis-hasta").value] = preset("ayer");
     const decir = (cls, t) => { msg.className = "sis-msg " + cls; msg.textContent = t; };
 
     async function traer() {
@@ -71,8 +91,10 @@
     }
     $(".sis-go").addEventListener("click", traer);
     bar.querySelectorAll(".sis-q button").forEach((b) => b.addEventListener("click", () => {
-      $(".sis-desde").value = $(".sis-hasta").value = hoyGT(+b.dataset.d); traer();
+      bar.querySelectorAll(".sis-q button").forEach((x) => x.classList.toggle("on", x === b));
+      [$(".sis-desde").value, $(".sis-hasta").value] = preset(b.dataset.p); traer();
     }));
+    ["sis-desde", "sis-hasta"].forEach((c) => $("." + c).addEventListener("change", () => bar.querySelectorAll(".sis-q button.on").forEach((x) => x.classList.remove("on"))));
   }
 
   function init() {
